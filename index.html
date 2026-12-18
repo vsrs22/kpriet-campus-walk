@@ -1,0 +1,1222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KPRIET Campus Walk — 2D Map & Street View</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f4f1ea; --panel:#fffdf8; --ink:#1f2a24; --muted:#6b756f; --line:#ddd6c8;
+    --grass:#cfe3c0; --grass2:#b9d6a6; --road:#9aa09b; --pave:#e6d9c3; --bldg:#d9cbb4; --bldg-ink:#8a7a62;
+    --accent:#c2410c; --accent-soft:#fde7d8; --pin:#1f5f46;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,sans-serif}
+  header{display:flex;align-items:center;gap:14px;padding:14px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+  header h1{white-space:nowrap;font:600 20px/1.1 Fraunces,Georgia,serif;margin:0;letter-spacing:-.01em}
+  header .sub{color:var(--muted);font-size:13px}
+  header .spacer{flex:1}
+  .btn{border:1px solid var(--line);background:#fff;color:var(--ink);padding:7px 12px;border-radius:8px;font:500 13px Inter,sans-serif;cursor:pointer}
+  .btn:hover{border-color:#b9b0a0}
+  .btn.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  main{display:grid;grid-template-columns:minmax(360px,1.35fr) minmax(360px,1fr);height:calc(100% - 61px)}
+  #mapWrap{position:relative;border-right:1px solid var(--line);overflow:hidden}
+  #map{width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+  .legend{position:absolute;left:14px;bottom:14px;background:rgba(255,253,248,.92);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px;color:var(--muted)}
+  .legend b{color:var(--ink);font-weight:600}
+  .note{position:absolute;right:14px;bottom:14px;font-size:11px;color:var(--muted);background:rgba(255,253,248,.85);padding:4px 8px;border-radius:6px}
+
+  /* map styling */
+  .area-label{font:600 13px Inter,sans-serif;fill:#4d5a52;letter-spacing:.02em}
+  .area-label.small{font-size:11px;font-weight:500;fill:#6b756f}
+  .bldg-label{font:600 13px Fraunces,Georgia,serif;fill:#5c4f3c}
+  .edge{stroke:#fff;stroke-width:1.8;stroke-dasharray:4 4;stroke-linecap:round;opacity:.9;fill:none;filter:drop-shadow(0 0 1.5px rgba(0,0,0,.8))}
+  .zone{font:700 9px Inter,sans-serif;letter-spacing:.08em;fill:#fff;paint-order:stroke;stroke:rgba(0,0,0,.65);stroke-width:3px;pointer-events:none}
+  #mapWrap{background:#2c3a2c}
+  .zoom{position:absolute;right:14px;top:14px;display:flex;flex-direction:column;gap:6px}
+  .zoom button{width:34px;height:34px;border-radius:8px;border:1px solid var(--line);background:#fff;font:600 18px Inter;cursor:pointer}
+  .node{cursor:pointer}
+  .node .halo{fill:var(--accent);opacity:0}
+  .node .dot{fill:#fff;stroke:var(--pin);stroke-width:3}
+  .node .cone{fill:var(--accent);opacity:0}
+  .node:hover .dot{stroke:var(--accent)}
+  .node.visited .dot{fill:#bfe3cc}
+  .node.active .dot{fill:var(--accent);stroke:#fff}
+  .node.active .cone{opacity:.38}
+  .node.active .halo{opacity:.18}
+  .node text{font:500 11px Inter,sans-serif;fill:var(--ink);paint-order:stroke;stroke:#fffdf8;stroke-width:3.5px;pointer-events:none;opacity:0;transition:opacity .15s}
+  .node:hover text,.node.active text,.showLabels .node text{opacity:1}
+  .editing .node{cursor:grab}
+  .editing .zone{pointer-events:all;cursor:move;fill:#facc15}
+  .edge-hit{stroke:transparent;stroke-width:9;pointer-events:none}
+  .editing .edge-hit{pointer-events:stroke;cursor:pointer}
+  .editing .eg:hover .edge{stroke:#ef4444;opacity:1;stroke-dasharray:none;stroke-width:3}
+  .linkchips{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+  .linkchips span{display:inline-flex;align-items:center;gap:4px;background:#eef3ef;border:1px solid #cfe0d5;border-radius:999px;padding:2px 4px 2px 9px;font-size:11.5px}
+  .linkchips button{border:0;background:#fff;border-radius:50%;width:18px;height:18px;line-height:16px;cursor:pointer;color:#b91c1c;font-weight:700;padding:0}
+  .linkchips button:hover{background:#fee2e2}
+  .editing #map{cursor:crosshair}
+  .editing .node.active .dot{stroke:#facc15;stroke-width:4}
+  .editing .note{background:#facc15;color:#1f2a24;font-weight:600}
+
+  /* viewer */
+  #viewer{display:flex;flex-direction:column;min-height:0;min-width:0;background:#111}
+  #stage{position:relative;flex:1;min-height:0;overflow:hidden;background:#111}
+  #stage .blur{position:absolute;inset:-40px;background-size:cover;background-position:center;filter:blur(28px) brightness(.55);transform:scale(1.1)}
+  #stage img.ph{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;will-change:transform,opacity}
+  #photo2{opacity:0}
+  .hud{position:absolute;left:14px;top:14px;right:14px;display:flex;gap:10px;align-items:flex-start;pointer-events:none}
+  .hud .card{background:rgba(255,255,255,.95);border-radius:10px;padding:9px 12px;box-shadow:0 4px 18px rgba(0,0,0,.25);pointer-events:auto;max-width:70%}
+  .hud .card h2{margin:0;font:600 16px Fraunces,Georgia,serif}
+  .hud .card p{margin:2px 0 0;color:var(--muted);font-size:12.5px}
+  .compass{margin-left:auto;width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.95);box-shadow:0 4px 18px rgba(0,0,0,.25);display:grid;place-items:center;pointer-events:auto}
+  .arrows{position:absolute;inset:0;pointer-events:none}
+  .arrow{position:absolute;bottom:72px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:auto;cursor:pointer;background:none;border:0;padding:0;color:#fff}
+  .arrow .chev{width:58px;height:58px;transform:perspective(160px) rotateX(38deg);border-radius:50%;background:rgba(255,255,255,.92);display:grid;place-items:center;box-shadow:0 6px 20px rgba(0,0,0,.35);transition:transform .15s, background .15s}
+  .arrow:hover .chev{transform:perspective(160px) rotateX(38deg) scale(1.12);background:#fff}
+  .arrow .chev svg{transition:transform .2s}
+  .arrow .lbl{font:600 12px Inter,sans-serif;background:rgba(0,0,0,.6);padding:3px 9px;border-radius:10px;white-space:normal;text-align:center;line-height:1.25;max-width:150px;overflow:hidden;text-overflow:ellipsis}
+  .back{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);display:flex;gap:8px;pointer-events:auto;flex-wrap:wrap;justify-content:center;max-width:94%}
+  .back button{border:0;background:rgba(0,0,0,.6);color:#fff;font:500 12px Inter,sans-serif;padding:6px 11px;border-radius:999px;cursor:pointer;display:flex;align-items:center;gap:6px}
+  .back button:hover{background:rgba(0,0,0,.8)}
+  #strip{display:flex;gap:6px;overflow-x:auto;padding:8px;background:#1a1a1a;scrollbar-width:thin}
+  #strip button{flex:0 0 auto;width:62px;height:62px;border-radius:8px;border:2px solid transparent;padding:0;overflow:hidden;cursor:pointer;background:#333;opacity:.7}
+  #strip button img{width:100%;height:100%;object-fit:cover;display:block}
+  #strip button.active{border-color:var(--accent);opacity:1}
+  #strip button:hover{opacity:1}
+
+  /* editor panel */
+  #editPanel{display:none;position:fixed;top:90px;right:24px;width:300px;max-height:calc(100vh - 110px);overflow:auto;z-index:50;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:0;box-shadow:0 18px 50px rgba(0,0,0,.3);font-size:12.5px}
+  .winbar{display:flex;align-items:center;gap:6px;padding:9px 10px 9px 14px;background:var(--ink);color:#fff;border-radius:11px 11px 0 0;cursor:move;user-select:none;touch-action:none;position:sticky;top:0}
+  .winbar h3{color:#fff;margin:0!important;flex:1;white-space:nowrap}
+  #editPanel.min .winhint{display:none}
+  .winhint{font-size:11px;opacity:.6}
+  .winbar button{width:24px;height:24px;border:0;border-radius:6px;background:rgba(255,255,255,.15);color:#fff;font:600 15px/1 Inter;cursor:pointer}
+  .winbar button:hover{background:rgba(255,255,255,.3)}
+  .winbody{padding:10px 14px 14px}
+  #editPanel.min .winbody{display:none}
+  #editPanel.min{width:220px}
+  body.editing #editPanel{display:block}
+  #editPanel h3{margin:0 0 6px;font:600 14px Fraunces,Georgia,serif}
+  #editPanel label{display:block;margin:8px 0 3px;color:var(--muted)}
+  #editPanel input[type=range]{width:100%}
+  #editPanel textarea{width:100%;height:90px;font:11px ui-monospace,monospace;border:1px solid var(--line);border-radius:6px;padding:6px;resize:vertical}
+  #editPanel .row{display:flex;gap:6px;margin-top:8px}
+  .route-glow{fill:none;stroke:#fff;stroke-width:7;stroke-linecap:round;stroke-linejoin:round;opacity:.55}
+  .route-line{fill:none;stroke:#c2410c;stroke-width:3.6;stroke-linecap:round;stroke-linejoin:round}
+  .route-done{fill:none;stroke:#facc15;stroke-width:3.6;stroke-linecap:round;stroke-linejoin:round}
+  .walker{fill:#facc15;stroke:#1f2a24;stroke-width:2}
+  .walker-pulse{fill:#facc15;opacity:.35}
+  .route-end{font:700 10px Inter,sans-serif;fill:#fff;paint-order:stroke;stroke:#c2410c;stroke-width:4px;pointer-events:none}
+  #dirPanel{display:none;position:absolute;left:14px;bottom:14px;right:62px;max-width:430px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:10px 12px;font-size:12.5px;z-index:6}
+  body.directing #dirPanel{display:block}
+  body.directing .legend, body.directing .note{display:none}
+  #dirPanel .r{display:flex;gap:6px;align-items:center;margin-top:6px}
+  #dirPanel select{flex:1;min-width:0;padding:6px;border:1px solid var(--line);border-radius:6px;font:13px Inter}
+  #dirPanel .lab{width:34px;color:var(--muted);font-weight:600}
+  #dirPanel h3{margin:0;font:600 14px Fraunces,Georgia,serif;display:flex;align-items:center;gap:8px}
+  #dirPanel h3 button{margin-left:auto;border:0;background:none;font-size:18px;cursor:pointer;color:var(--muted)}
+  #dirStatus{margin-top:8px;color:var(--muted)}
+  #dirStatus b{color:var(--ink)}
+  .prog{height:4px;background:#eee6d8;border-radius:4px;margin-top:6px;overflow:hidden}
+  .prog i{display:block;height:100%;width:0;background:#c2410c;transition:width .6s}
+  .endnote{position:absolute;left:50%;top:16%;transform:translateX(-50%);background:rgba(255,255,255,.94);color:#1f2a24;font:600 15px/1.35 Inter,sans-serif;padding:9px 16px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.3);text-align:center;opacity:0;transition:opacity .6s;pointer-events:none;z-index:5;max-width:86%}
+  .endnote.show{opacity:1}
+  .turnhint{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%) scale(.9);background:none;color:#fff;font:500 12.5px Inter,sans-serif;padding:0;text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 8px rgba(0,0,0,.6);opacity:0;pointer-events:none;transition:opacity .5s, transform .5s;z-index:4;white-space:normal;text-align:center;max-width:80%}
+  #stage.transit .arrows,#stage.transit .back{opacity:0;pointer-events:none}
+  .arrows,.back{transition:opacity .6s}
+  .turnhint.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.show{opacity:1}
+
+  @media (max-width:860px){
+    main{grid-template-columns:minmax(0,1fr);grid-template-rows:42vh auto;height:auto;min-height:calc(100% - 61px)}
+    #mapWrap{border-right:0;border-bottom:1px solid var(--line)}
+    #viewer{height:70vh}
+    header .sub{display:none}
+    .legend{display:none}
+    body.directing main{grid-template-rows:62vh auto} #dirPanel{left:8px;right:8px;bottom:8px;padding:8px 10px} #dirPanel h3 span{display:none}
+    header{padding:10px 12px;gap:8px} header h1{font-size:17px} .btn{padding:6px 9px;font-size:12px} header .btn{white-space:nowrap} header>svg{display:none} header h1{font-size:15px} #labelsBtn{display:none} header{flex-wrap:wrap;row-gap:6px} header .spacer{flex-basis:100%;height:0} header .btn{flex:1;padding:6px 8px}
+    #editPanel{width:min(300px,calc(100vw - 16px));right:8px} #editPanel textarea{height:50px}
+  }
+  /* photo-only layout: map removed */
+  #mapWrap,#pathsBtn,#labelsBtn,#dirBtn,.compass,#tourBtn{display:none!important}
+  .hud,#strip{display:none!important}
+  .arrow .lbl{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  #startSel{max-width:44%;min-width:0} #tourSel{max-width:44%;min-width:0}
+  @media (max-width:860px){ #startSel,#tourSel{max-width:100%;width:100%;min-width:0;flex:1 1 100%} }
+  @media (max-width:860px){ .arrow .lbl{max-width:104px;font-size:10.5px;padding:3px 6px} }
+  .arrows{inset:auto!important;top:0!important;bottom:0!important;left:50%!important;transform:translateX(-50%);height:100%;aspect-ratio:3/4;max-width:100%}
+  main{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important}
+  @media (max-width:860px){ main{height:calc(100% - 100px)!important;min-height:0!important} #viewer{height:100%!important} }
+
+  #mini{position:absolute;top:14px;right:14px;width:min(30vw,330px);aspect-ratio:1;border-radius:16px;overflow:hidden;background:#f3f1e9;box-shadow:0 10px 30px rgba(0,0,0,.35);border:3px solid #fff;z-index:6;cursor:zoom-in;transition:width .35s,height .35s}
+  #mini svg{width:100%;height:100%;display:block}
+  #mini .al{font:italic 600 18px system-ui;fill:#3f6b34} #mini .rl{font:600 13px system-ui;fill:#6b7280;dominant-baseline:central} #mini .gl{font:700 16px system-ui;fill:#b91c1c} #mini .jl{font:700 16px system-ui;fill:#991b1b}
+  #mini .mm-end{font:800 20px system-ui;fill:#15803d;paint-order:stroke;stroke:#fff;stroke-width:5}
+  #mini .mm-spot{fill:#fff;stroke:#c2410c;stroke-width:3;opacity:.85;cursor:pointer} #mini .mm-spot:hover{fill:#c2410c}
+  .mini-cap{position:absolute;left:8px;bottom:8px;background:rgba(31,42,36,.82);color:#fff;font:600 11px Inter,sans-serif;padding:3px 8px;border-radius:999px;pointer-events:none}
+  #miniClose{display:none;position:absolute;top:8px;right:8px;width:32px;height:32px;border-radius:50%;border:0;background:#1f2a24;color:#fff;font-size:20px;line-height:1;cursor:pointer}
+  #mini.big{width:min(92%,760px);height:auto;aspect-ratio:auto;top:14px;bottom:14px;right:50%;transform:translateX(50%);cursor:default;z-index:20}
+  #mini.big #miniClose{display:block}
+  @media (max-width:860px){ #mini{width:128px;top:10px;right:10px;border-radius:14px;border-width:2px} .mini-cap{font-size:9.5px;left:5px;bottom:5px;padding:2px 6px}
+    #mini.big{width:auto;left:8px;right:8px;top:8px;bottom:auto;height:66%;transform:none} .endnote{top:24%} }
+
+  #capPill{position:absolute;left:12px;top:12px;max-width:calc(100% - 370px);background:rgba(20,28,24,.82);color:#fff;font:600 14px/1.35 Inter,system-ui,sans-serif;padding:8px 12px;border-radius:10px;z-index:5;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+  #capPill:empty{display:none}
+  @media (max-width:860px){ #capPill{max-width:calc(100% - 160px);font-size:12.5px;padding:6px 10px;left:8px;top:8px} }
+
+  header .logo{display:block;height:44px;width:auto;margin:0 0 4px}
+  @media (max-width:860px){ header .logo{height:38px} }
+#editBtn{display:none!important}</style>
+</head>
+<body>
+<header>
+  <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="12" r="7" fill="#c2410c"/><path d="M15 29 L8 16 H22Z" fill="#c2410c"/><circle cx="15" cy="12" r="3" fill="#fff"/></svg>
+  <div>
+    <img src="img/kpriet-logo.png" alt="KPR Institute of Engineering and Technology" class="logo">
+    <h1>KPRIET Campus Walk</h1>
+    <div class="sub">Choose a route to start the walk, or use the arrows on each photo</div>
+  </div>
+  <div class="spacer"></div>
+  <button class="btn on" id="pathsBtn" title="Show or hide the walking paths">Paths</button>
+  <button class="btn" id="labelsBtn">Labels</button>
+  <button class="btn" id="dirBtn">➜ Directions</button>
+  <select class="btn" id="startSel" title="Starting point"><option value="main-gate">From: Gate 1 Entry</option><option value="bb-chanakya">From: Aryabhatta Block Entry from Bhaskara Block Side</option><option value="aryabhatta-block">From: Aryabhatta Block – CV Raman Square</option><option value="ece">From: Aryabhatta C Block Entry from CV Raman Square</option><option value="bblock-entry">From: Bhaskara Block Entry from MG Road</option><option value="bblock-oasis">From: Bhaskara Block Entry from Oasis Pond or Aryabhatta Block</option><option value="bme-hall">From: BME Department Entry in Aryabhatta Block</option><option value="imperial-hall">From: Chanakya Block – I and J Block Entry</option><option value="cdc">From: Chanakya Block – J Block Entry</option><option value="admin-block">From: Chanakya – H Block Entry</option><option value="kic-entry">From: Chanakya – I Block Entry from MG Road</option><option value="coffee-house">From: Coffee House (Canteen)</option><option value="board-2">From: CV Raman Square Signboard</option><option value="gate2-to-nsc1">From: Gate 2 to NSC Bose 1st Cross with Aryabhatta and Bhaskara Blocks</option><option value="lib-walkway">From: GD Naidu Walkway towards Mythreyi Block</option><option value="to-maitreyi">From: GD Naidu Walkway towards Ramanujan Square – Mythreyi Block</option><option value="cse-fishpond">From: H Side Entry to Oasis Pond</option><option value="cafeteria">From: Kamraj Walkway towards Pavilion and Food Court</option><option value="gh-entry">From: KPR Farms Road to Girls Hostels</option><option value="gym">From: KPR Fitness Studio</option><option value="sp-complex">From: KPR Sports Complex view</option><option value="cp-exit-junction">From: Lake View (4 Wheelers) Parking to Triad</option><option value="cp-entry">From: MG Road – Lake View (4 Wheelers) Parking Entry</option><option value="cp-exit">From: MG Road – Lake View (4 Wheelers) Parking Exit</option><option value="maitreyi">From: Mythreyi – K – L Blocks Entry from Sarojini Devi Road</option><option value="nsc1-to-gate2">From: NSC Bose Road 1st Cross towards Gate 2</option><option value="nsc-gate2-gate7">From: NSC Bose Road from Gate 2 towards Gate 7</option><option value="fish-point">From: Oasis Pond from FASO Side</option><option value="aryabhatta-junction">From: Pavilion to Unity Junction</option><option value="pc1-to-lake">From: Phoenix Circle 1st Cross towards Lake View Parking from Unity Circle</option><option value="chanakya-long">From: Phoenix Circle to Chanakya Block View</option><option value="kalaiarangam">From: Sanskruthi Auditorium from Kamraj Walkway</option><option value="gh-forward">From: Sarojini Naidu Road to Girls Hostels</option><option value="hb-road">From: SV Patel 1st Cross towards Bharathi – Thiruvalluvar – Cheran Hostels</option><option value="sp2-vivek">From: SV Patel 2nd Cross to Vivekananda Hostel</option><option value="hb-gate">From: SV Patel Road 1st Cross Road and Gate 4 (Entry to Boys Hostels)</option><option value="gym-road">From: SV Patel Road towards Boys Hostels</option><option value="oat">From: Symphony Amphi Theatre after Oasis Pond</option></select>
+  <select class="btn" id="tourSel" title="Choose a route"><option value="all">Choose a destination…</option><option value="admission">Admission Office</option><option value="arya">Aryabhatta Block</option><option value="chanbb">Aryabhatta Block (B Block side entry)</option><option value="bblock">B Block (ARC)</option><option value="bblock2">Bhaskara Block (from Oasis Pond side)</option><option value="bme">BME Department</option><option value="hostel">Boys Hostels</option><option value="hostelveh">Boys Hostels (for vehicles)</option><option value="cdc">Career Development Centre (CDC)</option><option value="lib">Central Library</option><option value="chan">Chanakya Block</option><option value="coffee">Coffee House</option><option value="cse">CSE Department</option><option value="ece">ECE Department</option><option value="gate2">Gate 2</option><option value="gate7">Gate 7</option><option value="girls">Girls Hostel</option><option value="gym">Gym (KPR Fitness Studio)</option><option value="kic">KIC & Chanakya Block</option><option value="sports">KPR Sports Complex</option><option value="mbchan">Maitreyi Block (from Chanakya side entry)</option><option value="mba">Maitreyi Block (MBA)</option><option value="oat">Open Air Theatre</option><option value="principal">Principal Office</option><option value="sansk">Sanskruthi Auditorium</option><option value="vivek">Vivekananda Hostel</option></select>
+  <button class="btn" id="tourBtn">▶ Tour</button>
+  <button class="btn" id="editBtn" title="Fix pin positions and view directions">Edit layout</button>
+</header>
+<main>
+  <section id="mapWrap">
+    <svg id="map" viewBox="0 0 585 773" preserveAspectRatio="xMidYMid meet"></svg>
+    <div class="legend"><b>●</b> photo spot &nbsp; <span style="color:#c2410c">◆</span> you are here &nbsp; cone = view direction</div>
+    <div class="note">Pin positions approximate · fix them in Edit layout</div>
+    <div id="dirPanel">
+      <h3>Directions <span style="font:400 11px Inter;color:var(--muted)">walk the route photo by photo</span><button id="dirClose" title="Close">×</button></h3>
+      <div class="r"><span class="lab">From</span><select id="dirFrom"></select></div>
+      <div class="r"><span class="lab">To</span><select id="dirTo"></select><button class="btn" id="dirSwap" title="Swap">⇅</button></div>
+      <div class="r"><button class="btn on" id="dirGo">▶ Start walk</button><button class="btn" id="dirPrev" title="Previous step">‹</button><button class="btn" id="dirPause">❚❚</button><button class="btn" id="dirNext" title="Next step">›</button>
+        <select id="dirSpeed" style="flex:0 0 auto;width:auto"><option value="4200">Slow</option><option value="3000" selected>Normal</option><option value="2000">Fast</option></select></div>
+      <div id="dirStatus"></div>
+      <div class="prog"><i id="dirProg"></i></div>
+    </div>
+    <div class="zoom"><button id="zIn" title="Zoom in">+</button><button id="zOut" title="Zoom out">−</button><button id="zFit" title="Fit" style="font-size:13px">⤢</button></div>
+  </section>
+  <section id="viewer">
+    <div id="stage">
+      <div class="blur" id="blur"></div>
+      <img id="photo" class="ph" alt=""><img id="photo2" class="ph" alt="">
+      <div class="hud">
+        <div class="card"><h2 id="vTitle"></h2><p id="vDesc"></p></div>
+        <div class="compass" title="View direction"><svg width="40" height="40" viewBox="-20 -20 40 40"><text x="0" y="-11" text-anchor="middle" font-size="8" font-weight="700" fill="#c2410c" font-family="Inter">N</text><g id="compassNeedle"><path d="M0 -9 L4 4 L0 1 L-4 4Z" fill="#1f2a24"/></g></svg></div>
+      </div>
+      <div class="endnote" id="endNote"></div>
+      <div class="turnhint" id="turnHint"></div>
+      <div class="arrows" id="arrows"></div>
+      <div class="back" id="back"></div>
+    </div>
+    <div id="strip"></div>
+  </section>
+</main>
+    <div id="editPanel">
+        <div class="winbar" id="winbar"><h3>Edit layout</h3><span class="winhint">drag to move</span><button id="winMin" title="Minimise">–</button><button id="winClose" title="Close editor">×</button></div><div class="winbody">
+        <div style="color:var(--muted)"><b style="color:var(--ink)">1.</b> Pick a spot &nbsp;<b style="color:var(--ink)">2.</b> Set the direction the photo faces &nbsp;<b style="color:var(--ink)">3.</b> Add paths to the spots you can walk to from here. Each path becomes an arrow on the photo.</div>
+        <label>Spot</label>
+        <select id="edSel" style="width:100%;padding:6px;border:1px solid var(--line);border-radius:6px;font:13px Inter"></select>
+        <span id="edName" hidden></span>
+        <label>View direction: <span id="edHeadVal"></span>°</label>
+        <div style="display:flex;gap:6px;align-items:center"><button class="btn" id="edL" title="Rotate left">⟲</button><input type="range" id="edHead" min="0" max="359" style="flex:1"><button class="btn" id="edR" title="Rotate right">⟳</button></div>
+        <label>Paths from this spot</label>
+      <div class="linkchips" id="edLinks"></div>
+      <div style="display:flex;gap:6px;margin-top:6px"><select id="edAddSel" style="flex:1;min-width:0;padding:5px;border:1px solid var(--line);border-radius:6px;font:12px Inter"></select><button class="btn" id="edAddBtn">+ Add path</button></div>
+      <div class="row"><button class="btn on" id="copyBtn">Copy layout</button><button class="btn" id="resetBtn">Reset all</button><button class="btn" id="doneBtn">Done</button></div>
+        <label>When done: press <b>Copy layout</b> and paste it in the chat so I can save it for everyone. (Your edits are also kept in this browser.)</label>
+        <textarea id="edOut" readonly></textarea>
+      </div></div>
+<div class="toast" id="toast"></div>
+<div class="toast" id="undoToast" style="pointer-events:auto;display:flex;gap:10px;align-items:center;bottom:64px"><span id="undoMsg"></span><button class="btn" id="undoBtn" style="padding:3px 10px">Undo</button></div>
+
+<script>
+/* ============================================================
+   CAMPUS DATA — add new photo spots here.
+   x,y: position on the 1000×720 map (y grows downward, north is up)
+   heading: direction the camera faces (0 = north/up, 90 = east/right)
+   links: spots you can walk to from this one
+   ============================================================ */
+const SPOTS = [
+  {id:"main-gate",       name:"Gate 1 – Enter College",          img:"img/main-gate.jpg?v=2",       x:283,y:312,heading:180,
+   desc:"Enter and turn left for Pavilion Bike Parking", links:["straight"]},
+  {id:"straight",        name:"MG Road after Gate 1",               img:"img/straight.jpg?v=2",        x:285,y:337,heading:180,
+   desc:"Turn right to enter Lake View Parking", links:["main-gate", "bike-1", "cp-entry"]},
+  {id:"bike-1",          name:"Gate 1 to Pavilion Parking",     img:"img/bike-1.jpg?v=2",          x:294,y:361,heading:185,
+   desc:"Enter and take right for Kamraj Walkway", links:["straight", "dining-from-bike"]},
+  {id:"straight-far",    name:"MG Road from Gate 1 Entry",  img:"img/straight-far.jpg?v=2",    x:285,y:384,heading:180,
+   desc:"Looking up the main avenue toward the car parking.", links:[]},
+  {id:"bike-2",          name:"Pavilion (2 Wheelers) Parking Entry 2 from MG Road",     img:"img/bike-2.jpg?v=2",          x:295,y:409,heading:175,
+   desc:"Second bike-parking entry. The green outdoor dining shed is visible on the left.", links:[]},
+  {id:"dining-from-bike",name:"Kamraj Walkway towards Olive Dining", img:"img/dining-from-bike.jpg?v=2", x:341,y:403,heading:80,
+   desc:"Go straight for Pavilion", links:["bike-1", "cafeteria"]},
+  {id:"outside-dining",  name:"Olive Dining on Kamraj Walkway from Unity Circle",              img:"img/outside-dining.jpg?v=2",  x:361,y:417,heading:60,
+   desc:"Covered outdoor dining area with long tables, shaded by neem trees.", links:[]},
+  {id:"cafeteria",       name:"Kamraj Walkway towards Pavilion and Food Court",                   img:"img/cafeteria.jpg?v=2",       x:353,y:382,heading:10,
+   desc:"Cafeteria building with sit-out seating and a blue snack kiosk.", links:["dining-from-bike", "aryabhatta-junction"]},
+  {id:"cp-entry",        name:"MG Road – Lake View Parking Entry",           img:"img/cp-entry.jpg?v=2",        x:285,y:435,heading:185,
+   desc:"Turn right into Lake View Parking", links:["straight", "cp-exit", "entry-view"]},
+  {id:"cp-inside",       name:"Lake View (4 Wheelers) Parking Entry View",          img:"img/cp-inside.jpg?v=2",       x:264,y:477,heading:190,
+   desc:"Paved car park with young trees and a row of coconut palms along the fence.", links:[]},
+  {id:"cp-exit",         name:"MG Road – Lake View Parking Exit",            img:"img/cp-exit.jpg?v=9",         x:283,y:465,heading:200,
+   desc:"Move forward to Triad", links:["cp-entry", "cp-to-chanakya", "cp-exit-junction"]},
+  {id:"cp-to-chanakya",  name:"MG Road to Phoenix Circle II Cross",      img:"img/cp-to-chanakya.jpg?v=2",  x:310,y:477,heading:135,
+   desc:"Go straight to Chanakya Block entry", links:["cp-exit", "chanakya-long"]},
+  {id:"chanakya-long",   name:"Phoenix Circle to Chanakya Block View",    img:"img/chanakya-long.jpg?v=2",   x:334,y:499,heading:110,
+   desc:"Move forward to enter H, I and J Blocks", links:["cp-to-chanakya", "imperial-hall", "admin-block", "cdc"]},
+  {id:"admin-block",     name:"Chanakya – H Block Entry", img:"img/admin-block.jpg?v=2",   x:346,y:505,heading:95,
+   desc:"Entrance under the glass canopy, left of the main front.", links:["chanakya-long"]},
+  {id:"imperial-hall",   name:"Chanakya Block – J Block Side Entry",      img:"img/imperial-hall.jpg?v=5",   x:349,y:519,heading:115,
+   desc:"Right side is the CoE and CDC entry", links:["chanakya-long", "cse-corridor"]},
+  /* ---- added batch 2 ---- */
+  {id:"cafeteria-view",  name:"Pavilion to Food Court View",             img:"img/cafeteria-view.jpg?v=4",  x:345,y:372,heading:30,
+   desc:"Cafeteria building with its brick-and-white front and covered sit-out.", links:[]},
+  {id:"space-near-cafeteria", name:"Pavilion Parking View from Unity Square", img:"img/space-near-cafeteria.jpg?v=2", x:334,y:364,heading:0,
+   desc:"Shaded paved plaza with trees and seating beside the cafeteria.", links:[]},
+  {id:"bike-from-cafeteria", name:"Pavilion Parking View from Food Courts", img:"img/bike-from-cafeteria.jpg?v=2", x:327,y:384,heading:220,
+   desc:"Looking from the cafeteria side over the tree-shaded bike parking.", links:[]},
+  {id:"chanakya-from-cafeteria", name:"Unity Square to Chanakya Block – Phoenix Circle 2nd Cross Road", img:"img/chanakya-from-cafeteria.jpg?v=4", x:361,y:437,heading:180,
+   desc:"Tree-lined road from the cafeteria side leading to Chanakya Block.", links:[]},
+  {id:"aryabhatta-junction", name:"Pavilion to Unity Junction",       img:"img/aryabhatta-junction.jpg?v=2", x:400,y:439,heading:0,
+   desc:"Go straight to Sanskruthi Auditorium", links:["cafeteria", "junction-board"]},
+  {id:"junction-board",  name:"Unity Junction from Pavilion",          img:"img/junction-board.jpg?v=4",  x:408,y:446,heading:300,
+   desc:"Left to Boys Hostels", links:["aryabhatta-junction", "way-to-aryabhatta", "gym-left", "pc1-to-lake"]},
+  {id:"junction-board-2",name:"Junction Signboard (view 2)", img:"img/junction-board-2.jpg?v=2",x:410,y:435,heading:10,
+   desc:"The same direction board with the road toward Aryabhatta Block ahead.", links:[]},
+  {id:"straight-to-aryabhatta", name:"Unity Junction to Aryabhatta Block – Sanskruthi Auditorium – Kamraj Walkway", img:"img/straight-to-aryabhatta.jpg?v=4", x:408,y:421,heading:10,
+   desc:"Looking straight up the road toward Aryabhatta Block.", links:[]},
+  {id:"kalaiarangam",    name:"Sanskruthi Auditorium from Kamraj Walkway", img:"img/kalaiarangam.jpg?v=2", x:406,y:402,heading:270,
+   desc:"Green-roofed Sanskriti Auditorium, on the left just before Aryabhatta Block.", links:["way-to-aryabhatta"]},
+  {id:"way-to-aryabhatta", name:"Kamraj Walkway from Unity Junction to Sanskruthi Auditorium",     img:"img/way-to-aryabhatta.jpg?v=3", x:412,y:386,heading:10,
+   desc:"Straight to Sanskruthi Auditorium", links:["junction-board", "aryabhatta-block", "kalaiarangam"]},
+  {id:"hostel-way",      name:"EVR Periyar Walkway towards Boys Hostels",         img:"img/hostel-way.jpg?v=2",      x:402,y:372,heading:290,
+   desc:"Shaded path on the left that leads to the hostels.", links:[]},
+  {id:"aryabhatta-block",name:"Aryabhatta Block – CV Raman Square",            img:"img/aryabhatta-block.jpg?v=2",x:425,y:367,heading:15,
+   desc:"Go straight for A, B and C Block entries", links:["way-to-aryabhatta", "board-2", "bme"]},
+  {id:"board-2",         name:"CV Raman Square Signboard",        img:"img/board-2.jpg?v=2",         x:435,y:361,heading:30,
+   desc:"Board: BME / S&H / IT / CSE / ECE, Chemical & staff dining, Thanam Hall, Raagam / Veena / Pallavi Hall, boys hostel & mess, library / ATM / rest room.", links:["aryabhatta-block", "ece"]},
+  /* ---- girls hostel route ---- */
+  {id:"cp-exit-junction", name:"MG Road towards Triad at Lake View Parking Exit", img:"img/cp-exit-junction.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Go straight to Triad", links:["cp-exit", "gh-road", "chan-maitreyi-road"]},
+  {id:"gh-road", name:"Triad to Sarojini Naidu Road", img:"img/gh-road.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Road toward the Girls Hostel, with hedges on the left and the bus parking on the right.", links:["cp-exit-junction", "gh-forward"]},
+  {id:"gh-forward", name:"Sarojini Naidu Road to Girls Hostels", img:"img/gh-forward.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Tree-lined road continuing toward the Girls Hostel.", links:["gh-road", "gh-forward-left", "maitreyi"]},
+  {id:"gh-forward-left", name:"Sarojini Naidu Road after Crossing Mythreyi Block Entry", img:"img/gh-forward-left.jpg?v=1", x:0,y:0,heading:0,
+   desc:"The road curves left toward the hostel.", links:["gh-forward", "gh-entry", "mb-side-entry"]},
+  {id:"gh-entry", name:"KPR Farms Road to Girls Hostels", img:"img/gh-entry.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Entry to the Girls Hostel, on the right.", links:["gh-forward-left"]},
+  {id:"maitreyi", name:"Mythreyi – K – L Blocks Entry from Sarojini Devi Road", img:"img/maitreyi.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Paved approach to Maitreyi Block, home of the MBA department.", links:["gh-forward"]},
+  {id:"chan-maitreyi-road", name:"MG Road after Triad, GeoSpace on right", img:"img/chan-maitreyi-road.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Go straight to enter Mythreyi Blocks and Chanakya I & J Blocks", links:["cp-exit-junction", "cm-road-2", "p146"]},
+  {id:"lib-walkway", name:"GD Naidu Walkway towards Mythreyi Block", img:"img/lib-walkway.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Paved walkway into Maitreyi Block toward the Central Library, with direction signs on the left.", links:["cm-road-2", "to-maitreyi", "p154"]},
+  {id:"kic-entry", name:"Chanakya – I Block Entry from MG Road", img:"img/kic-entry.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Gated entrance into Chanakya Block and the KIC.", links:["cm-road-2"]},
+  {id:"oat-entry", name:"EVR Periyar Walkway towards Oasis Pond", img:"img/oat-entry.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Go straight – FASO is on the right", links:["oat-junction", "faso"]},
+  {id:"oat-junction", name:"MG Road towards Bhaskara Block and Mahogany Parking", img:"img/oat-junction.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Turn left here for EVR Periyar Walkway and Oasis Pond", links:["past-kic", "oat-entry", "arc-road"]},
+  {id:"arc-road", name:"MG Road towards Bhaskara Block", img:"img/arc-road.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Palm-lined road continuing past the Open Air Theatre turn toward B Block (ARC side).", links:["oat-junction", "bblock-entry"]},
+  {id:"bblock-entry", name:"Bhaskara Block Entry from MG Road", img:"img/bblock-entry.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Entrance into B Block from the ARC side.", links:["arc-road"]},
+  {id:"mb-side-entry", name:"GD Naidu Walkway from Sarojini Road to Mythreyi Block", img:"img/mb-side-entry.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Gated paved entry into Maitreyi Block from the Girls Hostel road.", links:["gh-forward-left", "coffee-house"]},
+  {id:"coffee-house", name:"Coffee House (Canteen)", img:"img/coffee-house.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Shaded paved court outside the Coffee House canteen.", links:["mb-side-entry"]},
+  {id:"to-maitreyi", name:"GD Naidu Walkway towards Ramanujan Square – Mythreyi Block", img:"img/to-maitreyi.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Covered passage from the walkway into Maitreyi Block. Left wing or right to the AD Department.", links:["lib-walkway", "mb-left", "mb-right", "p169"]},
+  {id:"mb-left", name:"Mythreyi Block – M Block Entry", img:"img/mb-left.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Left wing of Maitreyi Block.", links:["to-maitreyi"]},
+  {id:"mb-right", name:"Mythreyi Block – L Block Entry", img:"img/mb-right.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Right side of Maitreyi Block, toward the AD Department.", links:["to-maitreyi", "p170"]},
+  {id:"gym-left", name:"Unity Junction to Boys Hostel and Fitness Studio", img:"img/gym-left.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Crossing at the junction signboard; the hostels and gym are to the left.", links:["junction-board", "gym-walk"]},
+  {id:"gym-walk", name:"SV Patel Road towards Fitness Studio", img:"img/gym-walk.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Tree-lined road toward the gym and boys hostels.", links:["gym-left", "gym-road", "veh-sign-jn"]},
+  {id:"gym-road", name:"SV Patel Road towards Boys Hostels", img:"img/gym-road.jpg?v=1", x:0,y:0,heading:0,
+   desc:"The green KPR Fitness Studio building is on the right.", links:["gym-walk", "gym", "hb-turn"]},
+  {id:"gym", name:"KPR Fitness Studio", img:"img/gym.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Entrance steps to the KPR Fitness Studio.", links:["gym-road"]},
+  {id:"hb-turn", name:"SV Patel Road Signboard at 1st Cross", img:"img/hb-turn.jpg?v=2", x:0,y:0,heading:0,
+   desc:"Hostel signboard past the gym: Cheran, Cholan, Pandian, Pallavan, Bharathi International and Thiruvalluvar hostels, and the hostel office, to the right.", links:["gym-road", "hb-gate", "sv-to-complex", "sv-to-unity"]},
+  {id:"hb-gate", name:"SV Patel Road 1st Cross Road and Gate 4 (Entry to Boys Hostels)", img:"img/hb-gate.jpg?v=2", x:0,y:0,heading:0,
+   desc:"Main gate into the boys hostel area.", links:["hb-turn", "hb-block1"]},
+  {id:"hb-road", name:"SV Patel 1st Cross towards Bharathi – Thiruvalluvar – Cheran Hostels", img:"img/hb-road.jpg?v=2", x:0,y:0,heading:0,
+   desc:"Hostel road past the gate. Block 1 is the first left, Block 2 the next left, and the Boys Dining Hall is straight ahead.", links:["hb-block2"]},
+  {id:"hb-block1", name:"SV Patel Road 1st Cross Left Side Pandiyan and Pallavan Hostels", img:"img/hb-block1.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Entrance to Boys Hostel Block 1.", links:["hb-gate", "hb-block2"]},
+  {id:"hb-block2", name:"SV Patel Road 1st Cross Left Side Cholan and Pallavan Hostel", img:"img/hb-block2.jpg?v=2", x:0,y:0,heading:0,
+   desc:"Entrance to Boys Hostel Block 2.", links:["hb-block1", "hb-road"]},
+  {id:"cm-road-2", name:"MG Road after Triad at GD Naidu Walkway", img:"img/cm-road-2.jpg?v=5", x:0,y:0,heading:0,
+   desc:"Go straight and take right for GD Naidu Walkway, or left into the Chanakya I & J Block corridor", links:["chan-maitreyi-road", "lib-walkway", "kic-entry", "past-kic"]},
+  {id:"past-kic", name:"MG Road towards NSC Bose Road after GD Naidu Walkway", img:"img/past-kic.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Go straight and take left for Oasis Pond on EVR Periyar Walkway", links:["cm-road-2", "oat-junction"]},
+  {id:"faso", name:"EVR Periyar Walkway at FASO", img:"img/faso.jpg?v=2", x:0,y:0,heading:0,
+   desc:"Turn right for the ATMs", links:["oat-entry", "fish-point"]},
+  {id:"fish-point", name:"Oasis Pond from FASO side", img:"img/fish-point.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Turn right for Symphony Amphitheatre", links:["faso", "oat", "bb-walk", "p125"]},
+  {id:"oat", name:"Symphony Amphi Theatre after Oasis Pond", img:"img/oat.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Terraced lawns of the Open Air Theatre between the academic blocks.", links:["fish-point", "nsc1-to-oasis", "p122", "p124"]},
+  {id:"bb-walk", name:"Oasis Pond to NSC Bose 1st Cross", img:"img/bb-walk.jpg?v=2", x:0,y:0,heading:0,
+   desc:"Straight and left to Aryabhatta C and D Block entries, or right to Bhaskara E and G Block entry", links:["fish-point", "bb-chanakya", "cse-fishpond", "bblock-oasis", "nsc1-from-oat", "p121"]},
+  {id:"bb-chanakya", name:"Aryabhatta C and D Block entry from Bhaskara E and G Blocks", img:"img/bb-chanakya.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["bb-walk", "p121", "p122"]},
+  {id:"entry-view", name:"MG Road with Lake View (4 Wheelers) Parking on Right", img:"img/entry-view.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Main road past the car parking. Vehicles to the hostels take the left turn ahead.", links:["cp-entry", "sansk-junction"]},
+  {id:"sansk-junction", name:"Phoenix Circle 1st Cross towards Unity Circle", img:"img/sansk-junction.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Tree-lined road at the Sanskruthi Hall and Chanakya Block junction. Go straight through the Aryabhatta junction to the gym road.", links:["entry-view", "veh-arya-jn"]},
+  {id:"veh-arya-jn", name:"Unity Circle from Phoenix Circle 1st Cross", img:"img/veh-arya-jn.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Junction near the cafeteria, Aryabhatta and Chanakya blocks, seen from the car parking road. Go straight across.", links:["sansk-junction", "veh-sign-jn", "pc1-to-lake"]},
+  {id:"veh-sign-jn", name:"SV Patel Road towards Hostels from Unity Circle", img:"img/veh-sign-jn.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Junction with the direction signboard. Go straight for the boys hostels and gym.", links:["veh-arya-jn", "gym-walk"]},
+  {id:"cdc", name:"Chanakya Block – J Block Entry", img:"img/cdc.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Entrance to the Career Development Centre, below the Controller of Examinations office.", links:["chanakya-long"]},
+  {id:"ece", name:"Aryabhatta C Block Entry from CV Raman Square", img:"img/ece.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Entrance to the ECE department in Aryabhatta Block. The department is on the first floor.", links:["board-2"]},
+  {id:"bme", name:"Aryabhatta Block from CV Raman Square", img:"img/bme.jpg?v=2", x:0,y:0,heading:0,
+   desc:"Straight on past the Aryabhatta signboard to the block housing BME, IT and AIML.", links:["aryabhatta-block", "bme-hall"]},
+  {id:"bme-hall", name:"BME Department entry \u2013 Aryabhatta B Block, Ground Floor", img:"img/bme-hall.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Inside the block: the open atrium of the BME department.", links:["bme"]},
+  {id:"cse-corridor", name:"J Block to I Block Corridor", img:"img/cse-corridor.jpg?v=2", x:0,y:0,heading:0,
+   desc:"Walkway only (not for vehicles)", links:["imperial-hall", "cse-arch", "admission", "p99"]},
+  {id:"cse-arch", name:"H Side Exit to Oasis Pond from Chanakya Block", img:"img/cse-arch.jpg?v=2", x:0,y:0,heading:0,
+   desc:"Corridor end with steps down through the arch toward the fish pond.", links:["cse-corridor", "cse-fishpond", "p96"]},
+  {id:"cse-fishpond", name:"H Side Entry to Oasis Pond", img:"img/cse-fishpond.jpg?v=1", x:0,y:0,heading:0,
+   desc:"The fish pond fountain seen from the Chanakya Block side.", links:["cse-arch", "bb-walk", "p96"]},
+  {id:"admission", name:"H Block to J Block Corridor", img:"img/admission.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Walkway only (not for vehicles)", links:["cse-corridor"]},
+  {id:"sp-complex", name:"KPR Sports Complex view", img:"img/sp-complex.jpg?v=1", x:0,y:0,heading:0,
+   desc:"The open sports ground with volleyball courts and the gallery.", links:["sp3-back", "sp3-to-complex"]},
+  {id:"sp3-to-complex", name:"SV Patel 3rd Cross to KPR Sports Complex", img:"img/sp3-to-complex.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Red-earth road along the sports fence, leading into the complex.", links:["sp-complex", "sv-before-3rd"]},
+  {id:"sp3-back", name:"SV Patel 3rd Cross towards SV Patel Road from KPR Sports Complex", img:"img/sp3-back.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Heading back out from the sports complex to SV Patel Road.", links:["sp-complex", "sv-to-unity"]},
+  {id:"sv-to-complex", name:"SV Patel Road towards KPR Sports Complex before 2nd Cross", img:"img/sv-to-complex.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Tree-lined stretch of SV Patel Road heading west, before 2nd Cross.", links:["hb-turn", "sp2-start"]},
+  {id:"sp2-start", name:"SV Patel 2nd Cross starts towards Vivekananda Hostel", img:"img/sp2-start.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Junction with the sports signboard; 2nd Cross turns off here towards Vivekananda Hostel.", links:["sp2-vivek", "sv-before-3rd", "sv-to-complex"]},
+  {id:"sp2-vivek", name:"SV Patel 2nd Cross to Vivekananda Hostel", img:"img/sp2-vivek.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Along 2nd Cross, beside the sports courts, towards Vivekananda Hostel.", links:["sp2-start"]},
+  {id:"sv-before-3rd", name:"SV Patel Road before 3rd Cross after 2nd Cross", img:"img/sv-before-3rd.jpg?v=1", x:0,y:0,heading:0,
+   desc:"SV Patel Road curving towards 3rd Cross.", links:["sp2-start", "sp3-to-complex"]},
+  {id:"sv-to-unity", name:"SV Patel Road after 2nd Cross towards Unity Circle", img:"img/sv-to-unity.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Tree-lined road heading east, back towards Unity Circle.", links:["hb-turn", "sp3-back"]},
+  {id:"pc1-to-lake", name:"Phoenix Circle 1st Cross towards Lake View Parking from Unity Circle", img:"img/pc1-to-lake.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Leaving Unity Circle along Phoenix Circle 1st Cross towards Lake View Parking.", links:["junction-board", "veh-arya-jn"]},
+  {id:"nsc1-to-gate2", name:"NSC Bose Road 1st Cross towards Gate 2", img:"img/nsc1-to-gate2.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Heading north up 1st Cross to Gate 2 and its security cabin.", links:["gate2-to-nsc1", "nsc-gate2-gate7", "nsc-to-mg", "nsc1-from-oat", "nsc-gate2-right"]},
+  {id:"nsc-gate2-gate7", name:"NSC Bose Road from Gate 2 towards Gate 7", img:"img/nsc-gate2-gate7.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Palm-lined NSC Bose Road running west from Gate 2 to Gate 7.", links:["nsc1-to-gate2", "nsc-gate2-right", "nsc-from-gate7"]},
+  {id:"nsc-to-mg", name:"NSC Bose Road to MG Road with Bhaskara Block on right, view from Gate 2", img:"img/nsc-to-mg.jpg?v=1", x:0,y:0,heading:0,
+   desc:"NSC Bose Road heading east from Gate 2 towards MG Road.", links:["nsc1-to-gate2", "nsc-from-gate7"]},
+  {id:"gate2-to-nsc1", name:"Gate 2 to NSC Bose 1st Cross with Aryabhatta and Bhaskara Blocks", img:"img/gate2-to-nsc1.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Coming in from Gate 2 down 1st Cross between Aryabhatta and Bhaskara Blocks.", links:["nsc1-to-gate2", "nsc1-to-oasis", "nsc-from-gate7"]},
+  {id:"nsc1-to-oasis", name:"NSC Bose Road to Symphony Amphitheatre and Oasis Pond", img:"img/nsc1-to-oasis.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Further down 1st Cross towards the amphitheatre and Oasis Pond.", links:["bblock-oasis", "gate2-to-nsc1", "oat"]},
+  {id:"bblock-oasis", name:"Bhaskara Block Entry from Oasis Pond or Aryabhatta Block", img:"img/bblock-oasis.jpg?v=1", x:0,y:0,heading:0,
+   desc:"The Bhaskara Block entrance on the 1st Cross side.", links:["bb-walk", "nsc1-from-oat", "nsc1-to-oasis", "p120"]},
+  {id:"nsc1-from-oat", name:"NSC Bose 1st Cross from Symphony Amphitheatre with Aryabhatta Block on left", img:"img/nsc1-from-oat.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Walking north from the amphitheatre, Aryabhatta Block on the left.", links:["bb-walk", "bblock-oasis", "nsc1-to-gate2", "p120", "p124"]},
+  {id:"nsc-gate2-right", name:"Gate 2 to Right Side NSC Bose Road with Aryabhatta Block on left", img:"img/nsc-gate2-right.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Turning right from Gate 2 onto NSC Bose Road, Aryabhatta Block on the left.", links:["nsc1-to-gate2","nsc-gate2-gate7"]},
+  {id:"nsc-from-gate7", name:"NSC Bose Road coming from Gate 7 with Aryabhatta Block on right", img:"img/nsc-from-gate7.jpg?v=1", x:0,y:0,heading:0,
+   desc:"NSC Bose Road heading east from Gate 7 towards Gate 2, Aryabhatta Block on the right.", links:["nsc-gate2-gate7","gate2-to-nsc1","nsc-to-mg"]},
+  {id:"p93", name:"Sanskruthi Auditorium to Unity Circle", img:"img/p93.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p94"]},
+  {id:"p94", name:"Sanskruthi Auditorium – left to Aryabhatta Block, right to Unity Circle", img:"img/p94.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p93"]},
+  {id:"p95", name:"EVR Periyar Walkway towards Oasis Pond from CV Raman Square side", img:"img/p95.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p130"]},
+  {id:"p96", name:"Chanakya Block exit from H Block side towards Oasis Pond", img:"img/p96.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["cse-arch", "cse-fishpond"]},
+  {id:"p98", name:"Admission Office (H Block, Chanakya Block) towards I Block", img:"img/p98.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p108"]},
+  {id:"p99", name:"Admission Office from J Block", img:"img/p99.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["cse-corridor"]},
+  {id:"p100", name:"Entering J Block, Chanakya Block, from MG Road towards KIC", img:"img/p100.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:[]},
+  {id:"p101", name:"Exit J Block, Chanakya Block, towards MG Road from KIC", img:"img/p101.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p102"]},
+  {id:"p102", name:"Exit J Block, Chanakya Block, towards MG Road from KIC", img:"img/p102.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p101"]},
+  {id:"p103", name:"KIC on right in J Block, Chanakya Block, from H Block", img:"img/p103.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:[]},
+  {id:"p104", name:"Towards KIC on right in J Block from Branding and CAC Office", img:"img/p104.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p106", "p108"]},
+  {id:"p106", name:"Next door after Medical Room: IIPC, Placement Training, CIIED", img:"img/p106.jpg?v=1", x:0,y:0,heading:0,
+   desc:"IIPC, Placement Training and CIIED are next to the Medical Room.", links:["p104", "p107"]},
+  {id:"p107", name:"I Block Medical Room on left from H Block side", img:"img/p107.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p106", "p108"]},
+  {id:"p108", name:"From Admission Office to I Block", img:"img/p108.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p107", "p98", "p104"]},
+  {id:"p109", name:"From Oasis Pond with I Block on left towards Imperial Hall inside entry", img:"img/p109.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Turn left for Medical Room, IIPC, Placement Training Cell, CIIED.", links:["p115"]},
+  {id:"p110", name:"MG Road towards Gate 1 at junction with EVR Periyar Walkway", img:"img/p110.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p111", "p171"]},
+  {id:"p111", name:"EVR Periyar Walkway towards MG Road after FASO", img:"img/p111.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p110", "p112", "p113", "p114"]},
+  {id:"p112", name:"EVR Periyar Walkway after FASO – turn left for HDFC ATM", img:"img/p112.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Turn left here for the HDFC ATM.", links:["p111", "p113"]},
+  {id:"p113", name:"EVR Periyar Walkway at Punjab National Bank ATM beside FASO", img:"img/p113.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p112", "p114", "p111"]},
+  {id:"p114", name:"EVR Periyar Walkway towards MG Road at FASO", img:"img/p114.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p113", "p125", "p111"]},
+  {id:"p115", name:"Oasis Pond to Chanakya Block entry from I Block side", img:"img/p115.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p109"]},
+  {id:"p116", name:"NSC Bose Road 1st Cross towards Oasis Pond and Chanakya J & H Block entries", img:"img/p116.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p117", "p126", "p118"]},
+  {id:"p117", name:"NSC Bose Road 1st Cross with Royal Kitchen Food Court entry", img:"img/p117.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Royal Kitchen Food Court entry.", links:["p116", "p118"]},
+  {id:"p118", name:"NSC Bose Road 1st Cross towards Oasis Pond, before Royal Kitchen Food Court on left", img:"img/p118.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p117", "p116"]},
+  {id:"p119", name:"NSC Bose Road 1st Cross towards Oasis Pond and Symphony Amphitheatre", img:"img/p119.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:[]},
+  {id:"p120", name:"Bhaskara Block to NSC Bose Road 1st Cross", img:"img/p120.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["bblock-oasis", "nsc1-from-oat"]},
+  {id:"p121", name:"Aryabhatta Block exit towards NSC Bose Road 1st Cross", img:"img/p121.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["bb-chanakya", "bb-walk"]},
+  {id:"p122", name:"Exit from Aryabhatta Block towards Symphony Amphitheatre", img:"img/p122.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["bb-chanakya", "oat"]},
+  {id:"p124", name:"Symphony Amphitheatre to NSC Bose Road 1st Cross", img:"img/p124.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["nsc1-from-oat", "oat"]},
+  {id:"p125", name:"EVR Periyar Walkway towards MG Road with Oasis Pond on left", img:"img/p125.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["fish-point", "p114"]},
+  {id:"p126", name:"Chanakya Block entry from Oasis Pond, J Block side", img:"img/p126.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p116"]},
+  {id:"p127", name:"EVR Periyar Walkway from CV Raman Square side, just before Chanakya Block entry", img:"img/p127.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p131"]},
+  {id:"p128", name:"Aryabhatta C Block (ECE) on left, CV Raman Square on right", img:"img/p128.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:[]},
+  {id:"p129", name:"Turn left to EVR Periyar Walkway from CV Raman Square", img:"img/p129.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p134"]},
+  {id:"p130", name:"EVR Periyar Walkway towards MG Road at CV Raman Square", img:"img/p130.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p95"]},
+  {id:"p131", name:"EVR Periyar Walkway towards MG Road, before Chanakya Block entries at Oasis Pond", img:"img/p131.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p127"]},
+  {id:"p132", name:"Aryabhatta C Block (ECE) to CV Raman Square", img:"img/p132.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p133"]},
+  {id:"p133", name:"Aryabhatta B Block to CV Raman Square", img:"img/p133.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p132", "p134", "p135"]},
+  {id:"p134", name:"Aryabhatta Block to Sanskruthi Auditorium through CV Raman Square", img:"img/p134.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p129", "p133"]},
+  {id:"p135", name:"Aryabhatta A Block to CV Raman Square", img:"img/p135.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p133"]},
+  {id:"p136", name:"EVR Periyar Walkway towards Boys Hostels, Gate 3 ahead", img:"img/p136.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p142"]},
+  {id:"p137", name:"EVR Periyar Walkway towards CV Raman Square from Boys Hostels", img:"img/p137.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p140"]},
+  {id:"p138", name:"CV Raman Square to Boys Hostels on EVR Periyar Walkway", img:"img/p138.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p142"]},
+  {id:"p139", name:"Kamraj Walkway from the junction of EVR Periyar Walkway and CV Raman Square", img:"img/p139.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:[]},
+  {id:"p140", name:"EVR Periyar Walkway from Boys Hostels to CV Raman Square at Gate 3", img:"img/p140.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p137"]},
+  {id:"p141", name:"EVR Periyar Walkway towards SV Patel Road 1st Cross at Cheran Hostel", img:"img/p141.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:[]},
+  {id:"p142", name:"EVR Periyar Walkway towards Gate 3", img:"img/p142.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p136", "p138"]},
+  {id:"p145", name:"Triad to Gate 1, Lake View Parking exit on left", img:"img/p145.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:[]},
+  {id:"p146", name:"Triad to MG Road towards GeoSpace, coming from Sarojini Naidu Road", img:"img/p146.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["chan-maitreyi-road"]},
+  {id:"p148", name:"Girls Hostels to Triad on Sarojini Naidu Road", img:"img/p148.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:[]},
+  {id:"p149", name:"GD Naidu Walkway after Ramanujan Square", img:"img/p149.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p150"]},
+  {id:"p150", name:"GD Naidu Walkway – Coffee House on left after Ramanujan Square", img:"img/p150.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p149"]},
+  {id:"p151", name:"GD Naidu Walkway – turn right here for KPR Farms and Sarojini Naidu Road junction", img:"img/p151.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Turn right here for KPR Farms and Sarojini Naidu Road.", links:["p168"]},
+  {id:"p153", name:"GD Naidu Walkway towards Central Library from Sarojini Naidu Road", img:"img/p153.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:[]},
+  {id:"p154", name:"Turn left here for Veena Hall, coming along GD Naidu Walkway from MG Road", img:"img/p154.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Turn left here for Veena Hall.", links:["lib-walkway"]},
+  {id:"p155", name:"GD Naidu Walkway towards MG Road", img:"img/p155.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:[]},
+  {id:"p157", name:"Central Library entrance from GD Naidu Walkway", img:"img/p157.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p159"]},
+  {id:"p158", name:"GD Naidu Walkway to MBA Block in Mythreyi Block", img:"img/p158.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p164", "p165"]},
+  {id:"p159", name:"Raagam Hall stairway entrance near Central Library", img:"img/p159.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p157"]},
+  {id:"p160", name:"MBA Block courtyard towards Central Library and GD Naidu Walkway", img:"img/p160.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p166"]},
+  {id:"p161", name:"MBA Block entrance from Sarojini Naidu Road", img:"img/p161.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:[]},
+  {id:"p162", name:"MBA Block to Sarojini Naidu Road – right for Triad, left for Girls Hostels", img:"img/p162.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p163"]},
+  {id:"p163", name:"Exit view of MBA Block", img:"img/p163.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Turn left for Sarojini Naidu Road, right for the Library.", links:["p162"]},
+  {id:"p164", name:"MBA Block entrance with steps", img:"img/p164.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p158"]},
+  {id:"p165", name:"Central Library to Sarojini Naidu Road", img:"img/p165.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Turn left for the MBA Block.", links:["p158"]},
+  {id:"p166", name:"Central Library entrance from MBA Block side", img:"img/p166.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p160"]},
+  {id:"p167", name:"MG Road towards Triad", img:"img/p167.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Turn left for Sarojini Naidu Road, straight on for Gate 1.", links:[]},
+  {id:"p168", name:"GD Naidu Walkway ending at Sarojini Naidu Road and KPR Farms junction", img:"img/p168.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p151"]},
+  {id:"p169", name:"GD Naidu Walkway towards KPR Farms, M Block (Mythreyi) on left", img:"img/p169.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["to-maitreyi"]},
+  {id:"p170", name:"Road between L Block and Ramanujan Square", img:"img/p170.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["mb-right"]},
+  {id:"p171", name:"MG Road towards Triad at GD Naidu Walkway", img:"img/p171.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Turn left for GD Naidu Walkway.", links:["p110"]},
+  {id:"p172", name:"MG Road towards Chanakya Block after Bhaskara Block, coming from NSC Bose Road", img:"img/p172.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:[]},
+  {id:"p173", name:"MG Road towards Triad from the NSC Bose Road junction", img:"img/p173.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Turn left for Mahogany Parking.", links:[]},
+  {id:"p175", name:"Chanakya Block to Unity Junction", img:"img/p175.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p176"]},
+  {id:"p176", name:"Unity Junction from Phoenix Circle 2nd Cross Road", img:"img/p176.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Turn left for Lake View Parking, right for the Boys Hostels, straight on for the food courts.", links:["p175"]},
+  {id:"p178", name:"Kamraj Walkway from Unity Junction and Pavilion to Gate 1, bins on left", img:"img/p178.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:[]},
+  {id:"p179", name:"Exit view from Chanakya Block forecourt", img:"img/p179.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Take left for MG Road, right for Unity Junction.", links:["p181"]},
+  {id:"p180", name:"Phoenix Circle 2nd Cross towards Unity Circle", img:"img/p180.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:[]},
+  {id:"p181", name:"Exit view from Chanakya Block to Phoenix Circle", img:"img/p181.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:["p179"]},
+  {id:"p105", name:"Career Advancement Cell, J Block, opposite Medical Room", img:"img/p105.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:[]},
+  {id:"p123", name:"NSC Bose 1st Cross towards Oasis Pond", img:"img/p123.jpg?v=1", x:0,y:0,heading:0,
+   desc:"", links:[]},
+  {id:"p143", name:"MG Road towards Gate 1", img:"img/p143.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Turn right to Unity Junction", links:[]},
+  {id:"p147", name:"Sarojini Naidu Road at Triad", img:"img/p147.jpg?v=1", x:0,y:0,heading:0,
+   desc:"Take left for Gate 1 and MG Road", links:[]},
+];
+const TOURS = {"arya": ["main-gate", "straight", "bike-1", "dining-from-bike", "cafeteria", "aryabhatta-junction", "junction-board", "way-to-aryabhatta", "aryabhatta-block", "board-2"], "chan": ["main-gate", "straight", "cp-entry", "cp-exit", "cp-to-chanakya", "chanakya-long", "imperial-hall"], "principal": ["main-gate", "straight", "cp-entry", "cp-exit", "cp-to-chanakya", "chanakya-long", "admin-block"], "girls": ["main-gate", "straight", "cp-entry", "cp-exit", "cp-exit-junction", "gh-road", "gh-forward", "gh-forward-left", "gh-entry"], "mba": ["main-gate", "straight", "cp-entry", "cp-exit", "cp-exit-junction", "gh-road", "gh-forward", "maitreyi"], "lib": ["main-gate", "straight", "cp-entry", "cp-exit", "cp-exit-junction", "chan-maitreyi-road", "cm-road-2", "lib-walkway"], "kic": ["main-gate", "straight", "cp-entry", "cp-exit", "cp-exit-junction", "chan-maitreyi-road", "cm-road-2", "kic-entry"], "oat": ["main-gate", "straight", "cp-entry", "cp-exit", "cp-exit-junction", "chan-maitreyi-road", "cm-road-2", "past-kic", "oat-junction", "oat-entry", "faso", "fish-point", "oat"], "bblock": ["main-gate", "straight", "cp-entry", "cp-exit", "cp-exit-junction", "chan-maitreyi-road", "cm-road-2", "past-kic", "oat-junction", "arc-road", "bblock-entry"], "coffee": ["main-gate", "straight", "cp-entry", "cp-exit", "cp-exit-junction", "gh-road", "gh-forward", "gh-forward-left", "mb-side-entry", "coffee-house"], "mbchan": ["main-gate", "straight", "cp-entry", "cp-exit", "cp-exit-junction", "chan-maitreyi-road", "cm-road-2", "lib-walkway", "to-maitreyi"], "gym": ["main-gate", "straight", "bike-1", "dining-from-bike", "cafeteria", "aryabhatta-junction", "junction-board", "gym-left", "gym-walk", "gym-road", "gym"], "hostel": ["main-gate", "straight", "bike-1", "dining-from-bike", "cafeteria", "aryabhatta-junction", "junction-board", "gym-left", "gym-walk", "gym-road", "hb-turn", "hb-gate", "hb-block1", "hb-block2", "hb-road"], "chanbb": ["main-gate", "straight", "cp-entry", "cp-exit", "cp-exit-junction", "chan-maitreyi-road", "cm-road-2", "past-kic", "oat-junction", "oat-entry", "faso", "fish-point", "bb-walk", "bb-chanakya"], "hostelveh": ["main-gate", "straight", "cp-entry", "entry-view", "sansk-junction", "veh-arya-jn", "veh-sign-jn", "gym-walk", "gym-road", "hb-turn", "hb-gate", "hb-block1", "hb-block2", "hb-road"], "cdc": ["main-gate", "straight", "cp-entry", "cp-exit", "cp-to-chanakya", "chanakya-long", "cdc"], "ece": ["main-gate", "straight", "bike-1", "dining-from-bike", "cafeteria", "aryabhatta-junction", "junction-board", "way-to-aryabhatta", "aryabhatta-block", "board-2", "ece"], "bme": ["main-gate", "straight", "bike-1", "dining-from-bike", "cafeteria", "aryabhatta-junction", "junction-board", "way-to-aryabhatta", "aryabhatta-block", "bme", "bme-hall"], "sansk": ["main-gate", "straight", "bike-1", "dining-from-bike", "cafeteria", "aryabhatta-junction", "junction-board", "way-to-aryabhatta", "kalaiarangam"], "cse": ["main-gate", "straight", "cp-entry", "cp-exit", "cp-to-chanakya", "chanakya-long", "imperial-hall", "cse-corridor", "cse-arch", "cse-fishpond", "bb-walk", "bb-chanakya"], "admission": ["main-gate", "straight", "cp-entry", "cp-exit", "cp-to-chanakya", "chanakya-long", "imperial-hall", "cse-corridor", "admission"], "sports": ["main-gate", "straight", "bike-1", "dining-from-bike", "cafeteria", "aryabhatta-junction", "junction-board", "gym-left", "gym-walk", "gym-road", "hb-turn", "sv-to-complex", "sp2-start", "sv-before-3rd", "sp3-to-complex", "sp-complex"], "vivek": ["main-gate", "straight", "bike-1", "dining-from-bike", "cafeteria", "aryabhatta-junction", "junction-board", "gym-left", "gym-walk", "gym-road", "hb-turn", "sv-to-complex", "sp2-start", "sp2-vivek"], "gate2": ["main-gate", "straight", "cp-entry", "cp-exit", "cp-exit-junction", "chan-maitreyi-road", "cm-road-2", "past-kic", "oat-junction", "oat-entry", "faso", "fish-point", "bb-walk", "nsc1-from-oat", "nsc1-to-gate2"], "gate7": ["main-gate", "straight", "cp-entry", "cp-exit", "cp-exit-junction", "chan-maitreyi-road", "cm-road-2", "past-kic", "oat-junction", "oat-entry", "faso", "fish-point", "bb-walk", "nsc1-from-oat", "nsc1-to-gate2", "nsc-gate2-gate7"], "bblock2": ["main-gate", "straight", "cp-entry", "cp-exit", "cp-exit-junction", "chan-maitreyi-road", "cm-road-2", "past-kic", "oat-junction", "oat-entry", "faso", "fish-point", "bb-walk", "bblock-oasis"]};
+/* routes that end with a choice */
+/* label shown on a destination photo for a given destination */
+const END_NOTE = { cse:{spot:"bb-chanakya", text:"➜ CSE Department: right side, first floor"} };
+let curDest = null;
+const ROUTE_END_HINT = {mbchan:"Choose ↰ left wing or right to the AD Department ↱"};
+const ROUTE_ENDS = {"mbchan": ["mb-left", "mb-right"]};
+let TOUR = TOURS.arya;
+let activeRoute = "all";
+/* links shown from a spot: only neighbours on the active route (all when no route is active) */
+function routeLinks(s){
+  const r = TOURS[activeRoute]; if(!r || editing) return s.links;
+  const i = r.indexOf(s.id); if(i<0) return s.links;
+  const ends = (i===r.length-1 && ROUTE_ENDS[activeRoute]) || [];
+  return s.links.filter(l => l===r[i-1] || l===r[i+1] || ends.includes(l));
+}
+/* walking onto a spot that belongs to only one route switches to that route */
+function autoRoute(id){
+  if (activeRoute==="__walk" && TOURS.__walk.includes(id)) return;
+  const hits = Object.keys(TOURS).filter(k=>k!=="__walk" && TOURS[k].includes(id));
+  if (hits.length===1 && activeRoute!==hits[0]){ activeRoute=hits[0]; const sel=document.getElementById("tourSel"); if(sel) sel.value=hits[0]; }
+}
+
+/* ---------- base map (schematic) ---------- */
+const MAP_W = 585, MAP_H = 773;
+/* Area labels on the map — drag them in Edit layout */
+const LABELS = [
+  {id:"gate",  t:"↑ MAIN GATE",     x:317,y:315},
+  {id:"bike",  t:"BIKE PARKING",    x:323,y:375},
+  {id:"dining",t:"OUTDOOR DINING",  x:385,y:397},
+  {id:"car",   t:"CAR PARKING",     x:246,y:459},
+  {id:"chan",  t:"CHANAKYA BLOCK",  x:376,y:484},
+  {id:"arya",  t:"ARYABHATTA BLOCK",x:455,y:344},
+  {id:"kalai", t:"KALAIARANGAM",    x:377,y:431},
+];
+const LBL = Object.fromEntries(LABELS.map(l=>[l.id,l]));
+const BASE = `
+  
+  
+`;
+
+/* ---------- state & helpers ---------- */
+const byId = Object.fromEntries(SPOTS.map(s=>[s.id,s]));
+const ORIGINAL_LINKS = (()=>{ const set=new Set(), out=[]; SPOTS.forEach(s=>s.links.forEach(l=>{ const k=[s.id,l].sort().join("|"); if(!set.has(k)){set.add(k); out.push([s.id,l].sort());} })); return out; })();
+const ORIGINAL = JSON.stringify({spots:SPOTS.map(({id,x,y,heading})=>({id,x,y,heading})), labels:LABELS.map(({id,x,y})=>({id,x,y})), links:ORIGINAL_LINKS});
+let showPaths = true;
+try{ if(localStorage.getItem("kpriet-paths")==="off") showPaths=false; }catch(e){}
+let current = null, editing = false, visited = new Set(), tourTimer = null;
+const $ = id => document.getElementById(id);
+const svg = $("map");
+const bearing = (a,b) => (Math.atan2(b.x-a.x, -(b.y-a.y))*180/Math.PI + 360) % 360;
+const rel = d => ((d+540)%360)-180;
+/* arrow directions chosen in the editor (no map): DIRS[from][to] = ahead|left|right|back */
+const DEFAULT_DIRS = {"main-gate": {"straight": "ahead"}, "straight": {"main-gate": "back", "bike-1": "left", "cp-entry": "ahead"}, "bike-1": {"straight": "back", "dining-from-bike": "left"}, "dining-from-bike": {"bike-1": "back", "cafeteria": "ahead"}, "cafeteria": {"dining-from-bike": "back", "aryabhatta-junction": "ahead"}, "aryabhatta-junction": {"cafeteria": "back", "junction-board": "ahead"}, "junction-board": {"aryabhatta-junction": "back", "way-to-aryabhatta": "ahead", "gym-left": "left", "pc1-to-lake": "right"}, "way-to-aryabhatta": {"junction-board": "back", "kalaiarangam": "ahead", "aryabhatta-block": "ahead"}, "kalaiarangam": {"way-to-aryabhatta": "back"}, "aryabhatta-block": {"board-2": "ahead", "bme": "ahead", "way-to-aryabhatta": "back"}, "board-2": {"aryabhatta-block": "back", "ece": "right"}, "cp-entry": {"straight": "back", "cp-exit": "ahead", "entry-view": "ahead"}, "cp-exit": {"cp-entry": "back", "cp-to-chanakya": "left", "cp-exit-junction": "ahead"}, "cp-to-chanakya": {"cp-exit": "back", "chanakya-long": "ahead"}, "chanakya-long": {"cp-to-chanakya": "back", "imperial-hall": "ahead", "admin-block": "ahead", "cdc": "right"}, "imperial-hall": {"chanakya-long": "back", "cse-corridor": "ahead"}, "admin-block": {"chanakya-long": "back"}, "cp-exit-junction": {"cp-exit": "back", "gh-road": "right", "chan-maitreyi-road": "ahead"}, "gh-road": {"cp-exit-junction": "back", "gh-forward": "ahead"}, "gh-forward": {"gh-road": "back", "gh-forward-left": "ahead", "maitreyi": "left"}, "gh-forward-left": {"gh-forward": "back", "gh-entry": "right", "mb-side-entry": "left"}, "gh-entry": {"gh-forward-left": "back"}, "maitreyi": {"gh-forward": "back"}, "chan-maitreyi-road": {"cp-exit-junction": "back", "cm-road-2": "ahead", "p146": "back"}, "cm-road-2": {"chan-maitreyi-road": "back", "lib-walkway": "right", "kic-entry": "left", "past-kic": "ahead"}, "lib-walkway": {"cm-road-2": "back", "to-maitreyi": "ahead", "p154": "back"}, "kic-entry": {"cm-road-2": "back"}, "past-kic": {"cm-road-2": "back", "oat-junction": "ahead"}, "oat-junction": {"past-kic": "back", "oat-entry": "left", "arc-road": "ahead"}, "oat-entry": {"oat-junction": "back", "faso": "ahead"}, "faso": {"oat-entry": "back", "fish-point": "ahead"}, "fish-point": {"faso": "back", "oat": "right", "bb-walk": "right", "p125": "back"}, "oat": {"fish-point": "back", "nsc1-to-oasis": "back", "p122": "back", "p124": "back"}, "arc-road": {"oat-junction": "back", "bblock-entry": "left"}, "bblock-entry": {"arc-road": "back"}, "mb-side-entry": {"gh-forward-left": "back", "coffee-house": "right"}, "coffee-house": {"mb-side-entry": "back"}, "to-maitreyi": {"lib-walkway": "back", "mb-left": "left", "mb-right": "right", "p169": "ahead"}, "gym-left": {"junction-board": "back", "gym-walk": "ahead"}, "gym-walk": {"gym-left": "back", "gym-road": "ahead", "veh-sign-jn": "back"}, "gym-road": {"gym-walk": "back", "gym": "right", "hb-turn": "ahead"}, "gym": {"gym-road": "back"}, "hb-turn": {"gym-road": "back", "hb-gate": "right", "sv-to-complex": "ahead", "sv-to-unity": "back"}, "hb-gate": {"hb-turn": "back", "hb-block1": "left"}, "hb-block1": {"hb-gate": "back", "hb-block2": "ahead"}, "hb-block2": {"hb-block1": "back", "hb-road": "ahead"}, "hb-road": {"hb-block2": "back"}, "mb-left": {"to-maitreyi": "back"}, "mb-right": {"to-maitreyi": "back", "p170": "right"}, "bb-walk": {"fish-point": "back", "bb-chanakya": "left", "cse-fishpond": "back", "nsc1-from-oat": "ahead", "bblock-oasis": "right", "p121": "back"}, "bb-chanakya": {"bb-walk": "back", "p121": "back", "p122": "right"}, "entry-view": {"cp-entry": "back", "sansk-junction": "left"}, "sansk-junction": {"entry-view": "back", "veh-arya-jn": "ahead"}, "veh-arya-jn": {"sansk-junction": "back", "veh-sign-jn": "ahead", "pc1-to-lake": "back"}, "veh-sign-jn": {"veh-arya-jn": "back", "gym-walk": "ahead"}, "cdc": {"chanakya-long": "back"}, "ece": {"board-2": "back"}, "bme": {"aryabhatta-block": "back", "bme-hall": "ahead"}, "bme-hall": {"bme": "back"}, "cse-corridor": {"imperial-hall": "back", "cse-arch": "ahead", "admission": "left", "p99": "ahead"}, "cse-arch": {"cse-corridor": "back", "cse-fishpond": "ahead", "p96": "ahead"}, "cse-fishpond": {"cse-arch": "back", "bb-walk": "ahead", "p96": "back"}, "admission": {"cse-corridor": "back"}, "sp2-start": {"sv-to-complex": "back", "sp2-vivek": "ahead", "sv-before-3rd": "left"}, "sp2-vivek": {"sp2-start": "back"}, "sv-to-complex": {"hb-turn": "back", "sp2-start": "ahead"}, "sv-before-3rd": {"sp2-start": "back", "sp3-to-complex": "ahead"}, "sp3-to-complex": {"sv-before-3rd": "back", "sp-complex": "ahead"}, "sp-complex": {"sp3-to-complex": "back", "sp3-back": "back"}, "sp3-back": {"sp-complex": "back", "sv-to-unity": "ahead"}, "sv-to-unity": {"sp3-back": "back", "hb-turn": "back"}, "pc1-to-lake": {"junction-board": "back", "veh-arya-jn": "back"}, "nsc1-from-oat": {"bb-walk": "back", "nsc1-to-gate2": "ahead", "bblock-oasis": "right", "p120": "back", "p124": "back"}, "bblock-oasis": {"bb-walk": "back", "nsc1-from-oat": "back", "nsc1-to-oasis": "back", "p120": "back"}, "nsc1-to-gate2": {"nsc1-from-oat": "back", "nsc-gate2-gate7": "left", "nsc-to-mg": "right", "gate2-to-nsc1": "back", "nsc-gate2-right": "left"}, "nsc-gate2-gate7": {"nsc1-to-gate2": "back", "nsc-gate2-right": "back", "nsc-from-gate7": "back"}, "nsc-to-mg": {"nsc1-to-gate2": "back", "nsc-from-gate7": "back"}, "gate2-to-nsc1": {"nsc1-to-gate2": "back", "nsc1-to-oasis": "ahead", "nsc-from-gate7": "back"}, "nsc1-to-oasis": {"gate2-to-nsc1": "back", "bblock-oasis": "left", "oat": "right"}, "nsc-gate2-right": {"nsc1-to-gate2": "back", "nsc-gate2-gate7": "ahead"}, "nsc-from-gate7": {"nsc-gate2-gate7": "back", "gate2-to-nsc1": "right", "nsc-to-mg": "ahead"}, "p99": {"cse-corridor": "back"}, "p96": {"cse-arch": "back", "cse-fishpond": "ahead"}, "p94": {"p93": "ahead"}, "p93": {"p94": "back"}, "p125": {"p114": "ahead", "fish-point": "back"}, "p114": {"p125": "back", "p113": "ahead", "p111": "ahead"}, "p113": {"p114": "back", "p112": "ahead", "p111": "ahead"}, "p112": {"p113": "back", "p111": "ahead"}, "p111": {"p112": "back", "p110": "ahead", "p113": "back", "p114": "back"}, "p115": {"p109": "ahead"}, "p109": {"p115": "back"}, "p98": {"p108": "ahead"}, "p108": {"p98": "back", "p107": "ahead", "p104": "ahead"}, "p107": {"p108": "back", "p106": "ahead"}, "p106": {"p107": "back", "p104": "ahead"}, "p104": {"p106": "back", "p108": "back"}, "p101": {"p102": "ahead"}, "p102": {"p101": "back"}, "p118": {"p117": "ahead", "p116": "ahead"}, "p117": {"p118": "back", "p116": "ahead"}, "p116": {"p117": "back", "p126": "left", "p118": "back"}, "p120": {"bblock-oasis": "back", "nsc1-from-oat": "ahead"}, "p121": {"bb-chanakya": "back", "bb-walk": "ahead"}, "p122": {"bb-chanakya": "back", "oat": "ahead"}, "p124": {"oat": "back", "nsc1-from-oat": "ahead"}, "p110": {"p111": "back", "p171": "ahead"}, "p138": {"p142": "ahead"}, "p142": {"p138": "back", "p136": "ahead"}, "p136": {"p142": "back"}, "p146": {"chan-maitreyi-road": "ahead"}, "p154": {"lib-walkway": "ahead"}, "p169": {"to-maitreyi": "back"}, "p130": {"p95": "ahead"}, "p95": {"p130": "back"}, "p171": {"p110": "back"}, "p131": {"p127": "ahead"}, "p127": {"p131": "back"}, "p133": {"p134": "ahead", "p132": "back", "p135": "back"}, "p134": {"p133": "back", "p129": "ahead"}, "p129": {"p134": "back"}, "p140": {"p137": "ahead"}, "p137": {"p140": "back"}, "p149": {"p150": "ahead"}, "p150": {"p149": "back"}, "p151": {"p168": "ahead"}, "p168": {"p151": "back"}, "p158": {"p165": "ahead", "p164": "ahead"}, "p165": {"p158": "back"}, "p160": {"p166": "ahead"}, "p166": {"p160": "back"}, "p163": {"p162": "ahead"}, "p162": {"p163": "back"}, "p175": {"p176": "ahead"}, "p176": {"p175": "back"}, "p181": {"p179": "ahead"}, "p179": {"p181": "back"}, "p132": {"p133": "back"}, "p135": {"p133": "back"}, "p126": {"p116": "back"}, "p170": {"mb-right": "back"}, "p157": {"p159": "left"}, "p159": {"p157": "back"}, "p164": {"p158": "back"}};
+let DIRS = JSON.parse(JSON.stringify(DEFAULT_DIRS));
+const DIR_DEG = {ahead:0, left:-90, right:90, back:180};
+function relTo(s,n){ const d=(DIRS[s.id]||{})[n.id]; return d ? DIR_DEG[d] : 0; }
+function applyLayout(L){ if (L.dirs){ DIRS = JSON.parse(JSON.stringify(L.dirs)); (DIRS["bike-1"]=DIRS["bike-1"]||{})["dining-from-bike"]="left"; Object.keys(DEFAULT_DIRS).forEach(f=>{ DIRS[f]=DIRS[f]||{}; Object.keys(DEFAULT_DIRS[f]).forEach(t=>{ if(!(t in DIRS[f])) DIRS[f][t]=DEFAULT_DIRS[f][t]; }); }); } (L.spots||[]).forEach(o=>{ if(byId[o.id]) Object.assign(byId[o.id],{x:o.x,y:o.y,heading:o.heading}); }); (L.labels||[]).forEach(o=>{ if(LBL[o.id]) Object.assign(LBL[o.id],{x:o.x,y:o.y}); });
+  if (Array.isArray(L.links)){ const known=new Set(L.links.flat()); const keep=SPOTS.map(s=>[s.id,s.links.slice()]);
+    SPOTS.forEach(s=>{ if(known.has(s.id)) s.links=[]; });
+    L.links.forEach(([a,b])=>{ if(byId[a]&&byId[b]){ if(!byId[a].links.includes(b)) byId[a].links.push(b); if(!byId[b].links.includes(a)) byId[b].links.push(a); } });
+    /* spots added after this layout was saved keep their own paths */
+    keep.forEach(([id,links])=>{ if(!known.has(id)) links.forEach(l=>{ if(byId[l] && !byId[l].links.includes(id)) byId[l].links.push(id); }); }); } }
+try { const v4 = JSON.parse(localStorage.getItem("kpriet-layout-v45")||"null"); if (v4) applyLayout(v4); } catch(e){}
+
+function drawMap(){
+  const edges = new Set(); let e = "";
+  SPOTS.forEach(s=>s.links.forEach(l=>{ const k=[s.id,l].sort().join("|"); if(!edges.has(k)&&byId[l]){edges.add(k); e+=`<g class="eg"><line class="edge" x1="${s.x}" y1="${s.y}" x2="${byId[l].x}" y2="${byId[l].y}"/><line class="edge-hit" data-a="${s.id}" data-b="${l}" x1="${s.x}" y1="${s.y}" x2="${byId[l].x}" y2="${byId[l].y}"/></g>`;}}));
+  const nodes = SPOTS.map(s=>`
+    <g class="node${s.id===current?" active":""}${visited.has(s.id)?" visited":""}" data-id="${s.id}" transform="translate(${s.x} ${s.y}) scale(.55)">
+      <circle class="halo" r="26"/>
+      <path class="cone" d="M0 0 L-26 -60 A65 65 0 0 1 26 -60Z" transform="rotate(${s.heading})"/>
+      <circle class="dot" r="8"/>
+      <text y="-14" text-anchor="middle">${s.name}</text>
+      <rect x="-16" y="-16" width="32" height="32" fill="transparent"/>
+    </g>`).join("");
+  const lbls = LABELS.map(l=>`<text x="${l.x}" y="${l.y}" text-anchor="middle" class="zone" data-label="${l.id}">${l.t}</text>`).join("");
+  svg.innerHTML = BASE + ((showPaths||editing)?`<g>${e}</g>`:"") + `<g>${lbls}</g>${routeSVG()}<g>${nodes}</g>${walkerSVG()}`;
+}
+
+function arrowSVG(r){ return `<svg width="30" height="30" viewBox="-15 -15 30 30" style="transform:rotate(${r}deg)"><path d="M0 -10 L9 4 L0 0 L-9 4Z" fill="#c2410c"/></svg>`; }
+
+let phFront = null, phBack = null, phToken = 0, phFocus = null;
+/* steps that play slowly, with an on-screen hint */
+const SLOW_STEPS = { "bike-1>dining-from-bike": "↰ Take left towards Kamraj Walkway, then go straight", "sp2-start>sv-before-3rd": "↰ Keep left on SV Patel Road towards the Sports Complex", "sp2-start>sp2-vivek": "Straight up 2nd Cross to Vivekananda Hostel", "nsc1-to-gate2>nsc-gate2-gate7": "↰ Turn left at Gate 2 onto NSC Bose Road towards Gate 7", "straight>bike-1": "↰ Take a left into Bike Parking Entrance 1",
+                     "bike-1>dining-from-bike": "↱ Bear slightly right, then a gradual right toward Outside Dining",
+                     "cp-exit>cp-to-chanakya": "↰ Take a slight left onto the road to Chanakya Block",
+                     "cp-exit-junction>gh-road": "↱ Turn right onto the road to the Girls Hostel",
+                     "gh-forward>gh-forward-left": "↰ Follow the road as it curves left",
+                     "gh-forward-left>gh-entry": "↱ The Girls Hostel entry is on your right",
+                     "gh-forward>maitreyi": "↰ Turn left into Maitreyi Block (MBA), before the road curves",
+                     "cm-road-2>lib-walkway": "↱ Turn right into the Maitreyi Block walkway to the Central Library",
+                     "cm-road-2>kic-entry": "↰ Turn left to KIC and Chanakya Block",
+                     "oat-junction>oat-entry": "↰ Take a left to the Open Air Theatre",
+                     "arc-road>bblock-entry": "↰ Turn left into the B Block entry (ARC side)",
+                     "gh-forward-left>mb-side-entry": "↰ Turn left into the Maitreyi Block side entry",
+                     "mb-side-entry>coffee-house": "↱ Turn right to the Coffee House",
+                     "to-maitreyi>mb-left": "↰ Left wing of Maitreyi Block",
+                     "to-maitreyi>mb-right": "↱ Right to Maitreyi Block – AD Department",
+                     "junction-board>gym-left": "↰ Take a left at the junction toward the hostels and gym",
+                     "gym-road>gym": "↱ The gym is on your right",
+                     "entry-view>sansk-junction": "↰ Turn left toward the Sanskruthi Hall – Chanakya Block junction",
+                     "veh-sign-jn>gym-walk": "↑ Go straight past the signboard toward the gym and hostels",
+                     "chanakya-long>cdc": "↱ Take the immediate right from the forecourt to the Career Development Centre",
+                     "board-2>ece": "↱ Turn right to the ECE department (first floor)",
+                     "aryabhatta-block>bme": "↑ Go straight for BME, IT and AIML",
+                     "bme>bme-hall": "↑ Walk straight in to the BME department",
+                     "imperial-hall>cse-corridor": "↑ Walk on along the corridor past the Marigold entrance",
+                     "cse-arch>cse-fishpond": "↑ Down the steps through the arch to the fish pond",
+                     "cse-fishpond>bb-walk": "↑ From the fish pond, walk on toward Aryabhatta Block",
+                     "cse-corridor>admission": "↰ Take a left to the Admission Office",
+                     "fish-point>bb-walk": "↱ Take a right at Fish Point and walk on",
+                     "bb-walk>bb-chanakya": "↰ Aryabhatta Block (B Block side entry) is on your left",
+                     "fish-point>oat": "↱ Take a right at Fish Point junction. The Open Air Theatre is on your left",
+                     "hb-turn>hb-gate": "↱ Take a right to the boys hostels",
+                     "hb-gate>hb-block1": "↰ After the gate, take the first left to Boys Hostel Block 1",
+                     "hb-block1>hb-block2": "↰ The next left is Boys Hostel Block 2",
+                     "hb-block2>hb-road": "↑ Go straight toward the Boys Dining Hall" };
+let phSlow = null;
+const ARROW_NOTE = { "bike-1>dining-from-bike": "Take left towards Kamraj Walkway, then go straight · ", "aryabhatta-block>bme": "Straight · ",  "sansk-junction>veh-arya-jn": "Straight · ", "veh-arya-jn>veh-sign-jn": "Straight across · ", "veh-sign-jn>gym-walk": "Straight to hostels · ", "fish-point>oat": "Right, OAT on left · ", "fish-point>bb-walk": "Right, walk past · ", "hb-block1>hb-block2": "Next left ↰ · ", "hb-block2>hb-road": "Straight · ", "gym-road>hb-turn": "Straight past the gym · ", "cm-road-2>past-kic": "Straight past KIC · ", "oat-junction>arc-road": "Straight past OAT · " };
+/* per-step slide direction override: 1 = everything moves right, -1 = moves left */
+/* steps that play as a real camera turn */
+const YAW_TURN = { "board-2>ece": 38 };
+/* straight walks: zoom toward the spot where the next place appears in the photo (x%, y%) */
+const WALK_FOCUS = { "imperial-hall>cse-corridor": [50,58], "cse-corridor>cse-arch": [47,44], "cse-arch>cse-fishpond": [43,52], "aryabhatta-block>bme": [33,42], "bme>bme-hall": [57,55] };
+const SLIDE_SIDE = { "hb-block1>hb-block2": 1, "bike-1>dining-from-bike": 1,  "gh-forward>gh-forward-left": 1 };
+function showPhoto(s, dirRel){
+  const slowKey = phSlow; phSlow = null;
+  if(!phFront){ phFront=$("photo"); phBack=$("photo2"); }
+  const ox = dirRel==null ? 50 : Math.max(18, Math.min(82, 50 + dirRel/110*40));
+  const next = phBack, prev = phFront, tok = ++phToken;
+  const pre = new Image(); pre.src = s.img;
+  pre.onload = pre.onerror = () => {
+    if(tok!==phToken) return;
+    next.style.transition = "none"; next.style.opacity = 0; next.style.transformOrigin = `${ox}% 62%`;
+    next.style.transform = dirRel==null ? "scale(1.03)" : "scale(0.92)"; next.src = s.img; next.alt = s.name;
+    $("blur").style.backgroundImage = `url(${s.img})`;
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      if(tok!==phToken) return;
+      if (slowKey){
+        /* slow, gradual turn: camera pans toward the turn while walking in, then the new view drifts in from that side */
+        const side = SLIDE_SIDE[slowKey] ?? (dirRel<0 ? 1 : -1);   // default: turning left -> scene slides right
+        prev.style.transformOrigin = `${ox}% 62%`;
+        prev.style.transition = "transform 3.2s cubic-bezier(.45,.05,.35,1), opacity 1.6s ease 1.6s";
+        const yaw = YAW_TURN[slowKey];
+        if (yaw) {
+          /* camera physically turns: old view swings away sideways, new view swings in from the turn side */
+          $("stage").style.perspective = "900px";
+          prev.style.transition = "transform 2.6s cubic-bezier(.45,.05,.35,1), opacity 1.2s ease 1.3s";
+          prev.style.transformOrigin = side<0 ? "0% 50%" : "100% 50%";
+          prev.style.transform = `translateX(${side*45}%) rotateY(${-side*yaw}deg) scale(1.05)`; prev.style.opacity = 0;
+          next.style.transition = "none"; next.style.transformOrigin = side<0 ? "100% 50%" : "0% 50%";
+          next.style.transform = `translateX(${-side*45}%) rotateY(${side*yaw}deg) scale(1.05)`;
+          requestAnimationFrame(()=>{ next.style.transition = "opacity 1.2s ease .7s, transform 2.8s cubic-bezier(.25,.6,.3,1) .5s"; next.style.opacity = 1; next.style.transform = "none"; });
+          phFront = next; phBack = prev; return;
+        }
+        prev.style.transform = `translateX(${side*22}%) scale(1.45) rotate(${side*-2}deg)`; prev.style.opacity = 0;
+        next.style.transition = "none"; next.style.transformOrigin = "50% 62%";
+        next.style.transform = `translateX(${-side*18}%) scale(1.15) rotate(${side*2}deg)`;
+        requestAnimationFrame(()=>{ next.style.transition = "opacity 1.6s ease 1.4s, transform 3.4s cubic-bezier(.25,.6,.3,1) 1.0s"; next.style.opacity = 1; next.style.transform = "none"; });
+      } else if (phFocus) {
+        /* smooth straight walk: glide into the target, the next view grows out of that same spot */
+        const [fx,fy] = phFocus; phFocus = null;
+        prev.style.transformOrigin = `${fx}% ${fy}%`;
+        prev.style.transition = "transform 3.4s cubic-bezier(.4,0,.2,1), opacity 1.6s ease 1.6s";
+        prev.style.transform = "scale(2.1)"; prev.style.opacity = 0;
+        next.style.transition = "none"; next.style.transformOrigin = `${fx}% ${fy}%`; next.style.transform = "scale(.62)";
+        requestAnimationFrame(()=>{ next.style.transition = "opacity 1.6s ease 1.4s, transform 3.4s cubic-bezier(.4,0,.2,1)"; next.style.opacity = 1; next.style.transform = "none"; });
+      } else if (dirRel==null) {
+        /* jump from the strip: gentle crossfade */
+        prev.style.transition = "opacity 1.2s ease"; prev.style.opacity = 0;
+        next.style.transition = "none"; next.style.transform = "scale(1.02)";
+        requestAnimationFrame(()=>{ next.style.transition = "opacity 1.2s ease, transform 2s ease"; next.style.opacity = 1; next.style.transform = "none"; });
+      } else if (Math.abs(dirRel) > 135) {
+        /* stepping back: the view slowly pulls away, previous spot settles in */
+        prev.style.transformOrigin = "50% 62%";
+        prev.style.transition = "transform 2.8s cubic-bezier(.45,.05,.35,1), opacity 1.4s ease 1.2s"; prev.style.transform = "scale(.82)"; prev.style.opacity = 0;
+        next.style.transition = "none"; next.style.transformOrigin = "50% 62%"; next.style.transform = "scale(1.25)";
+        requestAnimationFrame(()=>{ next.style.transition = "opacity 1.5s ease .9s, transform 3s cubic-bezier(.25,.6,.3,1) .6s"; next.style.opacity = 1; next.style.transform = "none"; });
+      } else {
+        /* walking forward: slow push into the scene, then the next spot eases in */
+        prev.style.transformOrigin = `${ox}% 62%`;
+        prev.style.transition = "transform 3s cubic-bezier(.45,.05,.35,1), opacity 1.5s ease 1.3s"; prev.style.transform = "scale(1.5)"; prev.style.opacity = 0;
+        next.style.transition = "none"; next.style.transformOrigin = "50% 62%"; next.style.transform = "scale(.86)";
+        requestAnimationFrame(()=>{ next.style.transition = "opacity 1.5s ease 1.1s, transform 3s cubic-bezier(.25,.6,.3,1) .8s"; next.style.opacity = 1; next.style.transform = "none"; });
+      }
+      phFront = next; phBack = prev;
+    }));
+  };
+}
+let hintT=null;
+function showHint(t, ms){ const h=$("turnHint"); h.textContent=t; h.classList.add("show"); clearTimeout(hintT); hintT=setTimeout(()=>h.classList.remove("show"),ms||3600); }
+function go(id, fromTour){
+  const s = byId[id]; if(!s) return;
+  if(!fromTour){ stopTour(); stopWalk(); }
+  const prevSpot = byId[current];
+  const dirRel = (prevSpot && prevSpot.id!==id) ? relTo(prevSpot,s) : null;
+  autoRoute(id); current = id; visited.add(id);
+  { const d=curDest||($("tourSel")&&$("tourSel").value), n=END_NOTE[d], el=$("endNote"); if(el){ const on=!!(n&&n.spot===id); if(on) el.textContent=n.text; el.classList.toggle("show",on); } }
+  const stepKey = prevSpot ? prevSpot.id+">"+id : "";
+  phFocus = WALK_FOCUS[stepKey] || null;
+  if (SLOW_STEPS[stepKey]) { if(!phFocus) phSlow = stepKey; showHint(SLOW_STEPS[stepKey]); }
+  if (prevSpot && prevSpot.id!==id){ $("stage").classList.add("transit"); clearTimeout(window._trT); window._trT=setTimeout(()=>$("stage").classList.remove("transit"), SLOW_STEPS[stepKey]?4300:3600); }
+  showPhoto(s, (dirRel!=null && Math.abs(dirRel)<=110) ? dirRel : null);
+  $("vTitle").textContent = s.name; $("vDesc").textContent = s.desc;
+  $("compassNeedle").setAttribute("transform", `rotate(${s.heading})`);
+  // arrows
+  let ahead="", behind="";
+  const fw=[];
+  routeLinks(s).map(l=>byId[l]).filter(Boolean).forEach(n=>{
+    const r = relTo(s,n);
+    if (Math.abs(r) <= 110){ fw.push({n,r,left:Math.max(26, Math.min(74, 50 + r/110*40))}); return; }
+    behind += `<button data-go="${n.id}">${arrowSVG(r).replace('width="30" height="30"','width="14" height="14"').replace('#c2410c','#fff')} ${n.name}</button>`;
+  });
+  fw.sort((a,b)=>a.left-b.left);
+  for(let i=1;i<fw.length;i++) if(fw[i].left-fw[i-1].left<32) fw[i].left=fw[i-1].left+32;
+  const over=fw.length?Math.max(0,fw[fw.length-1].left-80):0; fw.forEach(f=>f.left=Math.max(20,f.left-over));
+  fw.forEach(({n,r,left})=>{
+      ahead += `<button class="arrow" style="left:${left}%" data-go="${n.id}" title="Walk to ${n.name}"><span class="chev">${arrowSVG(r)}</span><span class="lbl">${ARROW_NOTE[s.id+">"+n.id]||(r<-45?"↰ Turn left · ":r>45?"Turn right ↱ · ":"")}${n.name}</span></button>`;
+  });
+  $("arrows").innerHTML = ahead; $("back").innerHTML = behind ? behind : "";
+  document.querySelectorAll("#strip button").forEach(b=>b.classList.toggle("active", b.dataset.go===id));
+  const act = document.querySelector(`#strip button[data-go="${id}"]`); if(act){ const st=$("strip"); st.scrollTo({left: act.offsetLeft - st.clientWidth/2 + act.clientWidth/2, behavior:"smooth"}); }
+  if (!route && location.hash.slice(1)!==id) history.replaceState(null,"","#"+id);
+  drawMap(); updateEditor();
+}
+
+/* filmstrip */
+$("strip").innerHTML = SPOTS.map(s=>`<button data-go="${s.id}" title="${s.name}"><img src="${s.img}" alt="${s.name}" loading="lazy"></button>`).join("");
+document.addEventListener("click", e=>{ const b = e.target.closest("[data-go]"); if(b) go(b.dataset.go); });
+
+/* map interaction (click + drag in edit mode) */
+let drag = null;
+function svgPt(ev){ const p = svg.createSVGPoint(); p.x=ev.clientX; p.y=ev.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
+svg.addEventListener("pointerdown", ev=>{
+  const z = ev.target.closest(".zone");
+  if (z && editing){ const p=svgPt(ev), l=LBL[z.dataset.label]; drag={label:l.id, ox:p.x-l.x, oy:p.y-l.y}; svg.setPointerCapture(ev.pointerId); return; }
+  const g = ev.target.closest(".node"); if(!g) return;
+  const id = g.dataset.id;
+  if (editing){ drag = {id, moved:false}; svg.setPointerCapture(ev.pointerId); }
+  else go(id);
+});
+svg.addEventListener("pointermove", ev=>{
+  if(!drag) return; const p = svgPt(ev);
+  if (drag.label){ const l=LBL[drag.label]; l.x=Math.round(p.x-drag.ox); l.y=Math.round(p.y-drag.oy); drawMap(); return; }
+  const s = byId[drag.id];
+  s.x = Math.round(Math.max(5,Math.min(MAP_W-5,p.x))); s.y = Math.round(Math.max(5,Math.min(MAP_H-5,p.y))); drag.moved = true; drawMap();
+});
+svg.addEventListener("pointerup", ()=>{ if(!drag) return; if(drag.label){ drag=null; saveLayout(); return; } const id=drag.id; drag=null; saveLayout(); go(id); });
+
+/* zoom & pan */
+let vb = {x:0,y:0,w:MAP_W,h:MAP_H};
+function setVB(){ vb.w=Math.max(120,Math.min(MAP_W,vb.w)); vb.h=vb.w*MAP_H/MAP_W; vb.x=Math.max(0,Math.min(MAP_W-vb.w,vb.x)); vb.y=Math.max(0,Math.min(MAP_H-vb.h,vb.y)); svg.setAttribute("viewBox",`${vb.x} ${vb.y} ${vb.w} ${vb.h}`); }
+function zoomAt(f,cx,cy){ cx??=vb.x+vb.w/2; cy??=vb.y+vb.h/2; const nw=Math.max(120,Math.min(MAP_W,vb.w*f)); const k=nw/vb.w; vb.x=cx-(cx-vb.x)*k; vb.y=cy-(cy-vb.y)*k; vb.w=nw; setVB(); }
+$("zIn").onclick=()=>zoomAt(.7); $("zOut").onclick=()=>zoomAt(1/.7); $("zFit").onclick=()=>{vb={x:0,y:0,w:MAP_W,h:MAP_H};setVB();};
+svg.addEventListener("wheel",e=>{e.preventDefault(); const p=svgPt(e); zoomAt(e.deltaY<0?.85:1/.85,p.x,p.y);},{passive:false});
+vb={x:0,y:0,w:MAP_W,h:MAP_H}; setVB();
+let pan=null;
+svg.addEventListener("pointerdown",e=>{ if(e.target.closest(".node") || (editing && (e.target.closest(".zone")||e.target.closest(".edge-hit")))) return; pan={x:e.clientX,y:e.clientY,vx:vb.x,vy:vb.y,moved:false}; svg.setPointerCapture(e.pointerId); });
+svg.addEventListener("pointermove",e=>{ if(!pan) return; const r=svg.getBoundingClientRect(); const sc=Math.max(vb.w/r.width, vb.h/r.height); if(Math.hypot(e.clientX-pan.x,e.clientY-pan.y)>6) pan.moved=true; if(!pan.moved) return; vb.x=pan.vx-(e.clientX-pan.x)*sc; vb.y=pan.vy-(e.clientY-pan.y)*sc; setVB(); });
+svg.addEventListener("pointerup",e=>{ if(pan && !pan.moved && editing && current){ const p=svgPt(e), sp=byId[current]; sp.x=Math.round(p.x); sp.y=Math.round(p.y); saveLayout(); drawMap(); toast("Moved “"+sp.name+"”"); } pan=null; });
+
+/* keyboard: ↑ walk to most-ahead link, ↓ go back, ←/→ cycle spots */
+document.addEventListener("keydown", e=>{
+  if (e.target.tagName==="TEXTAREA"||e.target.tagName==="INPUT") return;
+  const s = byId[current]; if(!s) return;
+  const opts = routeLinks(s).map(l=>byId[l]).filter(Boolean).map(n=>({n, r:relTo(s,n)}));
+  if (e.key==="ArrowUp"){ const o = opts.sort((a,b)=>Math.abs(a.r)-Math.abs(b.r))[0]; if(o) go(o.n.id); }
+  if (e.key==="ArrowDown"){ const o = opts.sort((a,b)=>Math.abs(b.r)-Math.abs(a.r))[0]; if(o) go(o.n.id); }
+  if (e.key==="ArrowRight"||e.key==="ArrowLeft"){ const i = SPOTS.findIndex(x=>x.id===current); go(SPOTS[(i+(e.key==="ArrowRight"?1:-1)+SPOTS.length)%SPOTS.length].id); }
+});
+
+/* ---------- directions ---------- */
+let route = null, routeStep = 0, walkTimer = null, walkPaused = false, walkerPos = null, walkAnim = null;
+function shortestPath(a,b){
+  const dist = {}, prev = {}, Q = new Set(SPOTS.map(s=>s.id)); SPOTS.forEach(s=>dist[s.id]=Infinity); dist[a]=0;
+  while(Q.size){ let u=null; Q.forEach(q=>{ if(u===null||dist[q]<dist[u]) u=q; }); if(dist[u]===Infinity) break; Q.delete(u); if(u===b) break;
+    byId[u].links.forEach(v=>{ if(!byId[v]||!Q.has(v)) return; const d=dist[u]+Math.hypot(byId[u].x-byId[v].x, byId[u].y-byId[v].y); if(d<dist[v]){dist[v]=d; prev[v]=u;} }); }
+  if(dist[b]===Infinity) return null; const p=[b]; while(p[0]!==a) p.unshift(prev[p[0]]); return p;
+}
+/* smooth curve (Catmull-Rom → cubic Bézier) */
+function segs(ids){ const P=ids.map(i=>byId[i]); const out=[];
+  for(let i=0;i<P.length-1;i++){ const p0=P[i-1]||P[i], p1=P[i], p2=P[i+1], p3=P[i+2]||P[i+1], t=.5/3*2;
+    out.push([p1,{x:p1.x+(p2.x-p0.x)*t/2*1.0,y:p1.y+(p2.y-p0.y)*t/2},{x:p2.x-(p3.x-p1.x)*t/2,y:p2.y-(p3.y-p1.y)*t/2},p2]); } return out; }
+function pathD(S){ return S.length? `M${S[0][0].x} ${S[0][0].y}` + S.map(([a,c1,c2,b])=>` C${c1.x} ${c1.y} ${c2.x} ${c2.y} ${b.x} ${b.y}`).join("") : ""; }
+function bez([a,c1,c2,b],t){ const u=1-t; return {x:u*u*u*a.x+3*u*u*t*c1.x+3*u*t*t*c2.x+t*t*t*b.x, y:u*u*u*a.y+3*u*u*t*c1.y+3*u*t*t*c2.y+t*t*t*b.y}; }
+function routeSVG(){
+  if(!route) return ""; const S=segs(route); const d=pathD(S); const done=pathD(S.slice(0,routeStep));
+  const a=byId[route[0]], b=byId[route[route.length-1]];
+  return `<g><path class="route-glow" d="${d}"/><path class="route-line" d="${d}"/>${done?`<path class="route-done" d="${done}"/>`:""}
+    <text class="route-end" x="${a.x}" y="${a.y+16}" text-anchor="middle">START</text><text class="route-end" x="${b.x}" y="${b.y-12}" text-anchor="middle">DESTINATION</text></g>`;
+}
+function walkerSVG(){ if(!route||!walkerPos) return ""; return `<g id="walker" transform="translate(${walkerPos.x} ${walkerPos.y})"><circle class="walker-pulse" r="9"><animate attributeName="r" values="5;11;5" dur="1.4s" repeatCount="indefinite"/></circle><circle class="walker" r="4.5"/></g>`; }
+function moveWalker(fromIdx, toIdx, ms){
+  cancelAnimationFrame(walkAnim); const S=segs(route);
+  if(toIdx<=fromIdx || toIdx-fromIdx>1){ walkerPos={...byId[route[toIdx]]}; drawMap(); return; }
+  const seg=S[fromIdx], t0=performance.now();
+  const step=(now)=>{ let t=Math.min(1,(now-t0)/ms); t=t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2; walkerPos=bez(seg,t);
+    const w=document.getElementById("walker"); if(w) w.setAttribute("transform",`translate(${walkerPos.x} ${walkerPos.y})`);
+    followView(walkerPos); if(t<1) walkAnim=requestAnimationFrame(step); };
+  walkAnim=requestAnimationFrame(step);
+}
+function panelFrac(){ return 0; }
+function panelBottom(){ const r=svg.getBoundingClientRect(), d=$("dirPanel"); if(!d.offsetHeight||!r.height) return 0; const sc=Math.max(vb.w/r.width, vb.h/r.height); const visTop=(r.height - vb.h/sc)/2; const visBot=visTop+vb.h/sc; return Math.max(0,(visBot-(d.offsetTop-10)))*sc; }
+function followView(p){ const m=vb.w*.22, mt=Math.max(m, panelFrac()+20); let moved=false;
+  if(p.x<vb.x+m){vb.x=p.x-m;moved=true} if(p.x>vb.x+vb.w-m){vb.x=p.x-vb.w+m;moved=true}
+  if(p.y<vb.y+mt){vb.y=p.y-mt;moved=true} const mb=Math.max(m, panelBottom()+20); if(p.y>vb.y+vb.h-mb){vb.y=p.y-vb.h+mb;moved=true} if(moved) setVB(); }
+function fitRoute(){ const xs=route.map(i=>byId[i].x), ys=route.map(i=>byId[i].y); const pad=45;
+  let w=Math.max(Math.max(...xs)-Math.min(...xs), (Math.max(...ys)-Math.min(...ys))*MAP_W/MAP_H)+pad*2;
+  vb.w=w; vb.h=w*MAP_H/MAP_W; vb.x=(Math.min(...xs)+Math.max(...xs))/2-vb.w/2; vb.y=(Math.min(...ys)+Math.max(...ys))/2-vb.h/2; setVB();
+  const bot=panelBottom(); if(bot>0){ vb.y=Math.max(0, vb.y+bot*0.5); setVB(); const lowest=Math.max(...ys)+pad*.5; const limit=vb.y+vb.h-panelBottom(); if(lowest>limit){ vb.w=Math.min(MAP_W,vb.w*(1+(lowest-limit)/vb.h)); vb.h=vb.w*MAP_H/MAP_W; setVB(); } } }
+function panelFracFor(w){ const r=svg.getBoundingClientRect(), d=$("dirPanel"); const h=w*MAP_H/MAP_W; const sc=Math.max(w/r.width, h/r.height); const visTop=(r.height-h/sc)/2; return Math.max(0,(d.offsetTop+d.offsetHeight+10-visTop))*sc; }
+function dirStatus(){
+  if(!route){ $("dirStatus").innerHTML="Choose a start and destination, then press <b>Start walk</b>."; $("dirProg").style.width="0"; return; }
+  const n=route.length-1, here=byId[route[routeStep]];
+  $("dirStatus").innerHTML = routeStep>=n ? `<b>You have arrived at ${here.name}.</b> ${n} steps.` : `Step <b>${routeStep+1}</b> of ${n+1}: <b>${here.name}</b> → next: ${byId[route[routeStep+1]].name}`;
+  $("dirProg").style.width = (n? routeStep/n*100 : 100)+"%";
+}
+function setStep(i, animate){
+  const old=routeStep; routeStep=Math.max(0,Math.min(route.length-1,i));
+  go(route[routeStep], true); // keeps walk running
+  if(animate && routeStep===old+1){ walkerPos={...byId[route[old]]}; drawMap(); moveWalker(old, routeStep, 1100); }
+  else { walkerPos={...byId[route[routeStep]]}; drawMap(); followView(walkerPos); }
+  dirStatus();
+}
+function stopWalk(){ if(walkTimer){ clearInterval(walkTimer); walkTimer=null; } $("dirPause").textContent="▶"; walkPaused=true; }
+function playWalk(){
+  if(!route) return; if(routeStep>=route.length-1) setStep(0,false);
+  clearInterval(walkTimer); walkPaused=false; $("dirPause").textContent="❚❚";
+  walkTimer=setInterval(()=>{ if(routeStep>=route.length-1){ stopWalk(); dirStatus(); toast("Arrived 🎉"); return; } setStep(routeStep+1,true); }, +$("dirSpeed").value);
+}
+function startRoute(){
+  stopTour(); const a=$("dirFrom").value, b=$("dirTo").value;
+  if(a===b){ toast("Pick two different places"); return; }
+  const p=shortestPath(a,b); if(!p){ toast("No connected route between those spots yet"); return; }
+  route=p; routeStep=0; walkerPos={...byId[a]}; current=null; fitRoute(); setStep(0,false); playWalk();
+}
+function clearRoute(){ stopWalk(); cancelAnimationFrame(walkAnim); route=null; walkerPos=null; drawMap(); dirStatus(); }
+const opts = SPOTS.map(s=>`<option value="${s.id}">${s.name}</option>`).join("");
+$("dirFrom").innerHTML=opts; $("dirTo").innerHTML=opts; $("dirFrom").value="main-gate"; $("dirTo").value="aryabhatta-block";
+$("dirBtn").onclick=()=>{ const on=!document.body.classList.contains("directing"); document.body.classList.toggle("directing",on); $("dirBtn").classList.toggle("on",on); if(!on) clearRoute(); else dirStatus(); };
+$("dirClose").onclick=()=>$("dirBtn").click();
+$("dirGo").onclick=startRoute;
+$("dirSwap").onclick=()=>{ const a=$("dirFrom").value; $("dirFrom").value=$("dirTo").value; $("dirTo").value=a; };
+$("dirPause").onclick=()=>{ if(!route) return startRoute(); walkTimer? stopWalk() : playWalk(); };
+$("dirNext").onclick=()=>{ if(!route) return; stopWalk(); setStep(routeStep+1,true); };
+$("dirPrev").onclick=()=>{ if(!route) return; stopWalk(); setStep(routeStep-1,false); };
+$("dirSpeed").onchange=()=>{ if(walkTimer) playWalk(); };
+
+/* tour */
+function stopTour(){ if(tourTimer){ clearTimeout(tourTimer); tourTimer=null; $("tourBtn").textContent="▶ Tour"; $("tourBtn").classList.remove("on"); } }
+/* build the walk from the chosen starting point: join the route at the nearest point, then follow it */
+function pathFrom(start, r){
+  const R = TOURS[r]; if(!R) return null;
+  const i = R.indexOf(start); if(i>=0) return R.slice(i);
+  const prev = {[start]:null}, q=[start];
+  while(q.length){ const u=q.shift(); if(R.includes(u)){ const p=[]; let x=u; while(x){ p.unshift(x); x=prev[x]; } return p.concat(R.slice(R.indexOf(u)+1)); }
+    (byId[u]?.links||[]).forEach(v=>{ if(byId[v] && !(v in prev)){ prev[v]=u; q.push(v); } }); }
+  return null;
+}
+$("tourBtn").onclick = ()=>{
+  if (tourTimer) return stopTour();
+  if (route) clearRoute();
+  if(!TOURS[$("tourSel").value]){ $("tourSel").value="arya"; }
+  const dest=$("tourSel").value, st=$("startSel").value, P=pathFrom(st,dest); curDest=dest;
+  if(!P || P.length<2){ toast(P ? "You are already at this destination" : "No path from this starting point yet"); return; }
+  TOURS.__walk = P; ROUTE_ENDS.__walk = ROUTE_ENDS[dest]; ROUTE_END_HINT.__walk = ROUTE_END_HINT[dest];
+  activeRoute="__walk"; TOUR = P;
+  let i = 0; current = null; go(TOUR[0], true);
+  $("tourBtn").textContent="■ Stop"; $("tourBtn").classList.add("on");
+  const tick=()=>{ i++; if(i>=TOUR.length){ stopTour(); if(ROUTE_END_HINT[activeRoute]) setTimeout(()=>showHint(ROUTE_END_HINT[activeRoute], 9000),400); return; } const slow=SLOW_STEPS[TOUR[i-1]+">"+TOUR[i]]; go(TOUR[i], true); tourTimer=setTimeout(tick, slow?7000:5500); };
+  tourTimer = setTimeout(tick, 4500);
+};
+$("pathsBtn").classList.toggle("on",showPaths);
+$("pathsBtn").onclick = ()=>{ showPaths=!showPaths; $("pathsBtn").classList.toggle("on",showPaths); try{localStorage.setItem("kpriet-paths",showPaths?"on":"off");}catch(e){} drawMap(); };
+$("tourSel").onchange = ()=>{ stopTour(); activeRoute=$("tourSel").value;
+  if (TOURS[activeRoute]) { $("tourBtn").onclick(); if(activeRoute==="__walk") toast("Walking to "+$("tourSel").selectedOptions[0].text); }
+  else if(current) go(current); };
+$("startSel").onchange = ()=>{ if(TOURS[$("tourSel").value]) $("tourSel").onchange(); else { stopTour(); current=null; go($("startSel").value); } };
+$("labelsBtn").onclick = ()=>{ $("mapWrap").classList.toggle("showLabels"); $("labelsBtn").classList.toggle("on"); };
+
+/* editor */
+function edgeList(){ const set=new Set(), out=[]; SPOTS.forEach(s=>s.links.forEach(l=>{ if(!byId[l]) return; const k=[s.id,l].sort().join("|"); if(!set.has(k)){set.add(k); out.push([s.id,l].sort());} })); return out; }
+function layoutJSON(){ return JSON.stringify({spots:SPOTS.map(({id,x,y,heading})=>({id,x,y,heading})), labels:LABELS.map(({id,x,y})=>({id,x,y})), links:edgeList(), dirs:DIRS}); }
+function saveLayout(){ try{ localStorage.setItem("kpriet-layout-v45", layoutJSON()); }catch(e){} updateEditor(); }
+$("edSel").innerHTML = SPOTS.map(s=>`<option value="${s.id}">${s.name}</option>`).join("");
+$("edSel").onchange = e=>go(e.target.value);
+function unlink(a,b){ if(DIRS[a]) delete DIRS[a][b]; if(DIRS[b]) delete DIRS[b][a]; byId[a].links=byId[a].links.filter(x=>x!==b); byId[b].links=byId[b].links.filter(x=>x!==a); }
+function link(a,b){ if(a===b) return; if(!byId[a].links.includes(b)) byId[a].links.push(b); if(!byId[b].links.includes(a)) byId[b].links.push(a); }
+let undoT=null;
+function removePath(a,b){ unlink(a,b); saveLayout(); go(current||a); const u=$("undoToast");
+  $("undoMsg").textContent=`Removed path: ${byId[a].name} — ${byId[b].name}`; u.classList.add("show");
+  $("undoBtn").onclick=()=>{ link(a,b); saveLayout(); go(current||a); u.classList.remove("show"); };
+  clearTimeout(undoT); undoT=setTimeout(()=>u.classList.remove("show"),5000); }
+svg.addEventListener("click", ev=>{ const h=ev.target.closest(".edge-hit"); if(h && editing) removePath(h.dataset.a, h.dataset.b); });
+$("edAddBtn").onclick=()=>{ const t=$("edAddSel").value; if(!current||!t) return; link(current,t); (DIRS[current] ||= {})[t]="ahead"; if(!(DIRS[t]||{})[current]) (DIRS[t] ||= {})[current]="back"; saveLayout(); go(current); toast("Path added. Set its arrow direction above"); };
+function renderLinkEditor(){ const s=byId[current]; if(!s) return;
+  $("edLinks").innerHTML = s.links.length ? s.links.filter(l=>byId[l]).map(l=>{ const d=(DIRS[s.id]||{})[l]||"ahead";
+    return `<span>${byId[l].name}<select data-dir="${l}" title="Where the arrow points on this photo" style="border:0;background:transparent;font:11px Inter;color:#1f5f46">${["ahead","left","right","back"].map(o=>`<option value="${o}"${o===d?" selected":""}>${{ahead:"↑ Ahead",left:"← Left",right:"→ Right",back:"↓ Back"}[o]}</option>`).join("")}</select><button data-un="${l}" title="Remove this path">×</button></span>`; }).join("") : '<i style="color:var(--muted)">No paths yet. Add one below.</i>';
+  $("edAddSel").innerHTML = SPOTS.filter(o=>o.id!==s.id && !s.links.includes(o.id)).map(o=>`<option value="${o.id}">${o.name}</option>`).join(""); }
+$("edLinks").addEventListener("change", e=>{ const sel=e.target.closest("[data-dir]"); if(!sel) return; (DIRS[current] ||= {})[sel.dataset.dir]=sel.value; saveLayout(); go(current); });
+$("edLinks").addEventListener("click", e=>{ const b=e.target.closest("[data-un]"); if(b) removePath(current, b.dataset.un); });
+function rot(d){ const s=byId[current]; s.heading=(s.heading+d+360)%360; saveLayout(); go(current); }
+$("edL").onclick=()=>rot(-15); $("edR").onclick=()=>rot(15);
+$("doneBtn").onclick=()=>$("editBtn").click();
+$("winClose").onclick=()=>$("editBtn").click();
+$("winMin").onclick=()=>{ const w=$("editPanel"); w.classList.toggle("min"); $("winMin").textContent = w.classList.contains("min") ? "▢" : "–"; };
+(function(){ const w=$("editPanel"), bar=$("winbar"); let d=null;
+  try{ const p=JSON.parse(localStorage.getItem("kpriet-editor-pos")||"null"); if(p && p.l < innerWidth-80 && p.t < innerHeight-40){ w.style.left=p.l+"px"; w.style.top=p.t+"px"; w.style.right="auto"; } }catch(e){}
+  bar.addEventListener("pointerdown",e=>{ if(e.target.tagName==="BUTTON") return; const r=w.getBoundingClientRect(); d={dx:e.clientX-r.left,dy:e.clientY-r.top}; bar.setPointerCapture(e.pointerId); });
+  bar.addEventListener("pointermove",e=>{ if(!d) return; const l=Math.max(0,Math.min(innerWidth-80,e.clientX-d.dx)), t=Math.max(0,Math.min(innerHeight-40,e.clientY-d.dy)); w.style.left=l+"px"; w.style.top=t+"px"; w.style.right="auto"; });
+  bar.addEventListener("pointerup",()=>{ if(!d) return; d=null; try{ localStorage.setItem("kpriet-editor-pos", JSON.stringify({l:parseInt(w.style.left),t:parseInt(w.style.top)})); }catch(e){} });
+})();
+function updateEditor(){ const s = byId[current]; if(!s) return; $("edName").textContent = s.name; $("edSel").value = s.id; renderLinkEditor(); $("edHead").value = s.heading; $("edHeadVal").textContent = s.heading; $("edOut").value = layoutJSON(); }
+$("edHead").oninput = e=>{ const s = byId[current]; s.heading = +e.target.value; $("edHeadVal").textContent = s.heading; drawMap(); };
+$("edHead").onchange = ()=>{ saveLayout(); go(current); };
+$("editBtn").onclick = ()=>{ editing = !editing; setTimeout(drawMap,0); document.body.classList.toggle("editing", editing); $("editBtn").textContent = editing ? "Editing…" : "Edit layout"; document.querySelector(".note").textContent = editing ? "Edit mode: tap the map to move the selected spot" : "Pin positions approximate · fix them in Edit layout"; $("mapWrap").classList.toggle("editing", editing); $("editBtn").classList.toggle("on", editing); updateEditor(); };
+$("copyBtn").onclick = async ()=>{ try{ await navigator.clipboard.writeText(layoutJSON()); toast("Layout copied. Paste it into the chat to save it."); }catch(e){ $("edOut").select(); toast("Select the text below and copy it"); } };
+$("resetBtn").onclick = ()=>{ DIRS=JSON.parse(JSON.stringify(DEFAULT_DIRS)); applyLayout(JSON.parse(ORIGINAL)); try{localStorage.removeItem("kpriet-layout-v45");}catch(e){} go(current); toast("Layout reset"); };
+function toast(t){ const el=$("toast"); el.textContent=t; el.classList.add("show"); setTimeout(()=>el.classList.remove("show"),2200); }
+
+window.addEventListener("hashchange", ()=>{ const h=location.hash.slice(1); if(h==="directions") return; if(byId[h] && h!==current) go(h); });
+if (location.hash==="#directions"){ go("main-gate"); $("dirBtn").click(); startRoute(); }
+else go(byId[location.hash.slice(1)] ? location.hash.slice(1) : "main-gate");
+</script>
+
+<script>
+/* ---------- live block map: moves with the walk ---------- */
+const MINI=(()=>{
+/* road network traced from the campus map (pixel coords of the 1819×1287 map) */
+const N = {"G1": [885, 1140, "Gate 01"], "OLV": [885, 990, "Olive Dining"], "PAV": [887, 845, "Pavilion"], "UJ": [890, 775, "Unity Junction"], "KW1": [905, 600, "Sanskriti Auditorium"], "EVK": [922, 442, "Kamraj Walkway / EVR Periyar Walkway"], "EVA": [1010, 437, "Aryabhatta Block (south)"], "G3": [778, 448, "Gate 03"], "EVW": [520, 458, "EVR Periyar Walkway (west end)"], "TH": [517, 330, "Thiruvalluvar Hostel"], "G7C": [515, 183, "NSC Bose Road (west corner)"], "G7": [750, 150, "Gate 07"], "NSC1": [1149, 108, "Gate 02"], "NSCM": [1155, 330, "NSC Bose Road I Cross"], "NSCE": [1329, 100, "NSC Bose Road / MG Road"], "OP": [1162, 420, "Oasis Pond"], "MGN1": [1279, 405, "MG Road (Oasis turn)"], "MGN2": [1324, 260, "MG Road at ARC"], "GDJ": [1280, 507, "GD Naidu Walkway junction"], "GEO": [1282, 630, "GeoSpace"], "TRI": [1255, 770, "Triad"], "PC2E": [1205, 775, "Phoenix Circle II Cross (east)"], "PC2N": [1055, 652, "Phoenix Circle II Cross"], "PC1": [1060, 950, "Phoenix Circle I Cross / MG Road"], "MGP": [985, 1040, "MG Road (Pavilion Parking)"], "LVP": [1155, 862, "MG Road (Lake View Parking)"], "SNR": [1400, 770, "Sarojini Naidu Road"], "SNX": [1539, 538, "Sarojini Naidu Road / KPR Farms Road"], "GDE": [1475, 512, "Mythreyi Block"], "KFR": [1660, 525, "KPR Farms Road (Girls Hostels)"], "G5": [1709, 515, "Gate 05"], "G6": [1799, 530, "Gate 06"], "SNG": [1625, 250, "Sarojini Naidu Road (Ganga Hostel)"], "SNN": [1680, 100, "Overhead Water Tank"], "SVF": [625, 770, "Fitness Studio"], "SVG4": [527, 767, "Gate 04"], "SVC": [520, 600, "Cholan Hostel"], "SV2": [330, 785, "SV Patel Road II Cross"], "SV2N": [323, 440, "SV Patel Road II Cross (north)"], "SV3": [120, 795, "SV Patel Road III Cross"], "CHJ": [1150, 648, "Chanakya Block (I & J entry)"], "CHC": [1170, 575, "Chanakya corridor (Admission Office)"], "CFH": [1500, 522, "Coffee House"], "LIB": [1310, 507, "GD Naidu Walkway (Central Library)"], "BBW": [1157, 385, "NSC Bose Road I Cross (Aryabhatta B-side entry)"], "PPH": [523, 690, "SV Patel Road I Cross (Pandian & Pallavan Hostels)"]};
+/* [from, to, road, photos from→to, photos to→from, indoor] */
+const E = [["G1", "OLV", "Kamraj Walkway", 1, 1, 0], ["OLV", "PAV", "Kamraj Walkway", 1, 0, 0], ["PAV", "UJ", "Kamraj Walkway", 1, 0, 0], ["UJ", "KW1", "Kamraj Walkway", 1, 0, 0], ["KW1", "EVK", "Kamraj Walkway", 0, 0, 0], ["EVK", "EVA", "EVR Periyar Walkway", 0, 0, 0], ["EVA", "OP", "EVR Periyar Walkway", 0, 0, 0], ["EVK", "G3", "EVR Periyar Walkway", 1, 0, 0], ["G3", "EVW", "EVR Periyar Walkway", 0, 0, 0], ["EVW", "TH", "SV Patel Road I Cross", 0, 0, 0], ["TH", "G7C", "SV Patel Road I Cross", 0, 0, 0], ["G7C", "G7", "NSC Bose Road", 0, 0, 0], ["G7", "NSC1", "NSC Bose Road", 0, 1, 0], ["NSC1", "NSCE", "NSC Bose Road", 1, 0, 0], ["NSC1", "NSCM", "NSC Bose Road I Cross", 1, 1, 0], ["NSCM", "BBW", "NSC Bose Road I Cross", 0, 1, 0], ["NSCE", "MGN2", "MG Road", 0, 0, 0], ["MGN2", "MGN1", "MG Road", 0, 1, 0], ["MGN1", "OP", "EVR Periyar Walkway", 1, 0, 0], ["MGN1", "GDJ", "MG Road", 0, 1, 0], ["GDJ", "GEO", "MG Road", 0, 0, 0], ["GEO", "TRI", "MG Road", 0, 1, 0], ["GDJ", "LIB", "GD Naidu Walkway", 1, 0, 0], ["G1", "MGP", "MG Road", 1, 0, 0], ["MGP", "PC1", "MG Road", 1, 0, 0], ["PC1", "LVP", "MG Road", 1, 0, 0], ["LVP", "TRI", "MG Road", 1, 0, 0], ["UJ", "PC1", "Phoenix Circle I Cross", 1, 1, 0], ["UJ", "PC2N", "Phoenix Circle II Cross", 1, 0, 0], ["PC2N", "PC2E", "Phoenix Circle II Cross", 0, 0, 0], ["PC2E", "TRI", "Phoenix Circle II Cross", 0, 0, 0], ["TRI", "SNR", "Sarojini Naidu Road", 1, 0, 0], ["SNR", "SNX", "Sarojini Naidu Road", 1, 0, 0], ["SNX", "CFH", "GD Naidu Walkway", 1, 0, 0], ["SNX", "KFR", "KPR Farms Road", 1, 0, 0], ["KFR", "G5", "KPR Farms Road", 0, 0, 0], ["G5", "G6", "KPR Farms Road", 0, 0, 0], ["SNX", "SNG", "Sarojini Naidu Road", 0, 0, 0], ["SNG", "SNN", "Sarojini Naidu Road", 0, 0, 0], ["UJ", "SVF", "SV Patel Road", 1, 0, 0], ["SVF", "SVG4", "SV Patel Road", 1, 0, 0], ["SVG4", "PPH", "SV Patel Road I Cross", 1, 0, 0], ["SVC", "EVW", "SV Patel Road I Cross", 1, 0, 0], ["SVG4", "SV2", "SV Patel Road", 1, 1, 0], ["SV2", "SV3", "SV Patel Road", 1, 1, 0], ["SV2", "SV2N", "SV Patel Road II Cross", 1, 0, 0], ["CFH", "GDE", "GD Naidu Walkway", 0, 0, 0], ["LIB", "GDE", "GD Naidu Walkway", 1, 0, 0], ["BBW", "OP", "NSC Bose Road I Cross", 0, 1, 0], ["PPH", "SVC", "SV Patel Road I Cross", 1, 0, 0], ["LVP", "PC2E", "Phoenix Circle II Cross", 1, 0, 0], ["PC2E", "CHJ", "Chanakya forecourt", 1, 0, 0], ["CHJ", "CHC", "Chanakya Block corridor (indoor)", 1, 0, 1], ["CHC", "OP", "Chanakya H side to Oasis Pond", 1, 0, 1]];
+/* places → the road point they are reached from */
+const P = [["Admission Office", "CHC"], ["AeRobotics Centre (ARC) & Racing Bay", "MGN2"], ["Aryabhatta Block (B Block side entry)", "BBW"], ["Aryabhatta Block (CV Raman Square)", "EVK"], ["Bhaskara Block (ARC side, MG Road)", "MGN2"], ["Bhaskara Block (Oasis Pond side)", "BBW"], ["BME Department", "EVK"], ["Career Development Centre (CDC)", "PC2E"], ["Central Library", "LIB"], ["Central Park", "MGN1"], ["Chanakya Block (I & J entry)", "CHJ"], ["Cheran & Thiruvalluvar Hostels", "TH"], ["Cholan Hostel", "SVC"], ["Coffee House", "CFH"], ["CSE Department", "BBW"], ["ECE Department", "EVK"], ["Ganga Hostel", "SNG"], ["Gate 01 (Main Entrance)", "G1"], ["Gate 02", "NSC1"], ["Gate 03", "G3"], ["Gate 04", "SVG4"], ["Gate 05", "G5"], ["Gate 06", "G6"], ["Gate 07", "G7"], ["GeoSpace", "GEO"], ["Girls Hostels (Yamuna & Kaveri)", "KFR"], ["Gym (KPR Fitness Studio)", "SVF"], ["KIC & Chanakya I Block", "GEO"], ["KPR Sports Complex", "SV3"], ["Lake View Parking", "LVP"], ["Mahogany Parking", "NSCE"], ["Mythreyi Block K & L (MBA)", "SNR"], ["Mythreyi Block – L Block (AD Dept)", "GDE"], ["Mythreyi Block – M Block", "GDE"], ["Narmadha Hostel", "G5"], ["Oasis Pond", "OP"], ["Olive Dining", "OLV"], ["Open Air Theatre (Symphony Amphitheatre)", "OP"], ["Overhead Water Tank / Aero Zone", "SNN"], ["Pandian & Pallavan Hostels", "PPH"], ["Pavilion & Food Court", "PAV"], ["Phoenix Circle", "PC1"], ["Principal Office (Chanakya H Block)", "PC2E"], ["Sanskruthi Auditorium", "KW1"], ["Triad", "TRI"], ["Unity Junction", "UJ"], ["Vivekananda & Bharathi Hostels", "SV2N"]];
+/* one-way walks still needing photos: [road, from, to, photos, routes using it] */
+const SHOTS = [["EVR Periyar Walkway", "EVR Periyar Walkway (west end)", "MG Road (Oasis turn)", 8, 158], ["MG Road", "NSC Bose Road / MG Road", "Gate 01", 13, 158], ["SV Patel Road", "Gate 04", "Unity Junction", 4, 153], ["Phoenix Circle II Cross", "Triad", "Phoenix Circle II Cross (east)", 1, 139], ["GD Naidu Walkway", "Coffee House", "GD Naidu Walkway junction", 2, 136], ["EVR Periyar Walkway", "Oasis Pond", "Kamraj Walkway / EVR Periyar Walkway", 3, 130], ["Phoenix Circle II Cross", "Phoenix Circle II Cross", "Phoenix Circle II Cross (east)", 2, 126], ["Phoenix Circle II Cross", "Phoenix Circle II Cross (east)", "Unity Junction", 4, 126], ["Sarojini Naidu Road", "Overhead Water Tank", "Triad", 10, 118], ["KPR Farms Road", "Gate 06", "Sarojini Naidu Road / KPR Farms Road", 3, 102], ["GD Naidu Walkway", "Mythreyi Block", "Sarojini Naidu Road / KPR Farms Road", 1, 96], ["MG Road", "GeoSpace", "GD Naidu Walkway junction", 1, 96], ["Kamraj Walkway", "Kamraj Walkway / EVR Periyar Walkway", "Olive Dining", 6, 83], ["Kamraj Walkway", "Sanskriti Auditorium", "Kamraj Walkway / EVR Periyar Walkway", 2, 83], ["NSC Bose Road I Cross", "NSC Bose Road I Cross", "Oasis Pond", 1, 76], ["KPR Farms Road", "KPR Farms Road (Girls Hostels)", "Gate 06", 2, 70], ["Sarojini Naidu Road", "Sarojini Naidu Road / KPR Farms Road", "Overhead Water Tank", 5, 70], ["SV Patel Road I Cross", "NSC Bose Road (west corner)", "Gate 04", 6, 67], ["Chanakya forecourt", "Chanakya Block (I & J entry)", "Phoenix Circle II Cross (east)", 2, 58], ["SV Patel Road I Cross", "EVR Periyar Walkway (west end)", "NSC Bose Road (west corner)", 3, 52], ["EVR Periyar Walkway", "Gate 03", "EVR Periyar Walkway (west end)", 3, 51], ["SV Patel Road II Cross", "SV Patel Road II Cross (north)", "SV Patel Road II Cross", 4, 36], ["MG Road", "MG Road at ARC", "NSC Bose Road / MG Road", 2, 34], ["NSC Bose Road", "NSC Bose Road (west corner)", "Gate 02", 7, 28], ["Chanakya Block corridor (indoor)", "Chanakya corridor (Admission Office)", "Chanakya Block (I & J entry)", 1, 24], ["NSC Bose Road", "Gate 07", "NSC Bose Road (west corner)", 3, 22], ["Chanakya H side to Oasis Pond", "Oasis Pond", "Chanakya corridor (Admission Office)", 2, 12], ["Phoenix Circle II Cross", "Phoenix Circle II Cross (east)", "MG Road (Lake View Parking)", 1, 9], ["NSC Bose Road", "NSC Bose Road / MG Road", "Gate 02", 2, 6]];
+
+const AREAS=[ /* open areas & parking: [label, points] */
+ ["Phoenix Circle","890,775 1055,652 1205,775 1060,950"],["Pavilion Parking","905,860 1040,950 985,1040 905,1040"],
+ ["Lake View Parking","1080,960 1180,870 1260,900 1260,1060 1100,1060"],["Mahogany Parking","1360,110 1500,110 1500,180 1360,180"],
+ ["Central Park","1362,325 1529,325 1529,387 1362,387"],["Aero Zone","1440,8 1600,8 1600,45 1440,45"],
+ ["Sports Courts","140,690 300,690 300,760 140,760"],["KPR Sports Complex","20,700 110,700 110,840 20,840"]];
+const BLOCKS=[ /* [label, kind, points]  kind: a=academic h=hostel f=facility */
+ ["Aryabhatta Block","a","790,178 1128,170 1128,410 790,410"],["Bhaskara Block","a","1178,128 1300,128 1300,318 1178,318"],
+ ["Chanakya Block","a","1070,438 1260,438 1260,632 1155,632 1070,555"],["Mythreyi Block (K, L)","a","1305,528 1500,528 1500,660 1305,660"],["Mythreyi (M)","a","1364,405 1499,405 1499,492 1364,492"],
+ ["GeoSpace","f","1288,605 1312,605 1312,685 1288,685"],["AeRobotics Centre (ARC)","f","1352,210 1432,210 1432,307 1352,307"],
+ ["Symphony Amphitheater","f","1067,317 1131,317 1131,385 1067,385"],["CV Raman Square","f","880,298 950,298 950,385 880,385"],
+ ["Sanskriti Auditorium","f","737,478 880,478 880,550 737,550"],["Fitness Studio","f","572,698 679,698 679,756 572,756"],
+ ["Pavilion","f","780,815 868,815 868,860 780,860"],["Olive Dining","f","775,945 868,945 868,1010 775,1010"],
+ ["Solar Shed","f","0,880 715,880 715,1140 0,1140"],["Overhead Water Tank","f","1690,50 1740,50 1740,90 1690,90"],
+ ["Thiruvalluvar Hostel","h","542,195 738,195 738,428 630,428 630,362 542,362"],["Cheran Hostel","h","542,370 622,370 622,440 542,440"],
+ ["Bharathi Hostel","h","358,250 495,250 500,390 470,390 430,440 365,420"],["Vivekanandha Hostel","h","127,279 305,279 305,445 127,445"],
+ ["Cholan Hostel","h","418,548 500,548 500,632 418,632"],["Pallavan Hostel","h","342,610 408,610 408,745 342,745"],
+ ["Pandian Hostel","h","418,642 500,642 500,745 418,745"],["Ganga Hostel","h","1684,160 1769,160 1769,265 1684,265"],
+ ["Yamuna Hostel","h","1609,320 1699,320 1699,395 1609,395"],["Kaveri Hostel","h","1619,425 1704,425 1704,495 1619,495"],
+ ["Narmadha Hostel","h","1731,290 1814,290 1814,500 1731,500"]];
+const EXTRA_ROADS=[["120,795 330,785"],["G7C|750,150"]];
+const ROAD_LABELS=[["MG Road",1010,1010,-42],["MG Road",1281,570,90],["MG Road",1326,200,-79],["Kamraj Walkway",893,660,-88],["SV Patel Road",700,776,-1],
+ ["EVR Periyar Walkway",650,458,-1],["NSC Bose Road",950,136,-6],["NSC Bose Road I Cross",1153,230,90],["GD Naidu Walkway",1390,515,1],
+ ["KPR Farms Road",1600,526,0],["Sarojini Naidu Road",1460,680,-50],["Sarojini Naidu Road",1600,330,-60],["Phoenix Circle I Cross",975,860,38],
+ ["Phoenix Circle II Cross",1030,700,-38],["SV Patel Road I Cross",518,280,90],["SV Patel Road II Cross",326,600,90],["SV Patel Road III Cross",230,792,-3]];
+const KIND={a:["#dbeafe","#1e40af"],h:["#fde7d8","#9a3412"],f:["#ede9fe","#5b21b6"]};
+function centroid(pts){ const a=pts.split(" ").map(p=>p.split(",").map(Number)); return [a.reduce((s,p)=>s+p[0],0)/a.length, a.reduce((s,p)=>s+p[1],0)/a.length]; }
+function wrap(t,w){ const words=t.split(" "), out=[]; let line=""; words.forEach(x=>{ if((line+" "+x).trim().length>w){ out.push(line.trim()); line=x; } else line+=" "+x; }); out.push(line.trim()); return out; }
+function basemap(){
+  let h=`<rect width="1819" height="1287" fill="#f3f1e9"/>`;
+  AREAS.forEach(([n,pts])=>{ const [x,y]=centroid(pts); h+=`<polygon points="${pts}" fill="#dcefd3" stroke="#a7cf98" stroke-width="2"/><text x="${x}" y="${y}" class="al" text-anchor="middle">${n}</text>`; });
+  const segs=E.filter(e=>!e[5]).map(([a,b])=>`M${N[a][0]} ${N[a][1]}L${N[b][0]} ${N[b][1]}`).join("")+`M120 795L330 785M${N.G7C[0]} ${N.G7C[1]}L${N.G7[0]} ${N.G7[1]}`;
+  const ind=E.filter(e=>e[5]).map(([a,b])=>`M${N[a][0]} ${N[a][1]}L${N[b][0]} ${N[b][1]}`).join("");
+  h+=`<path d="${ind}" stroke="#94a3b8" stroke-width="6" stroke-dasharray="10 8" fill="none"/>`;
+  h+=`<path d="${segs}" stroke="#cfcabc" stroke-width="30" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="${segs}" stroke="#ffffff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+  BLOCKS.forEach(([n,k,pts])=>{ const [x,y]=centroid(pts), c=KIND[k], xs=pts.split(" ").map(p=>+p.split(",")[0]), bw=Math.max(...xs)-Math.min(...xs), fs=bw<70?11:bw<100?13:(n.length>16?15:18), L=wrap(n, Math.max(6,Math.floor(bw/(fs*0.62))));
+    h+=`<polygon points="${pts}" fill="${c[0]}" stroke="${c[1]}" stroke-width="3"/>`;
+    h+=`<text x="${x}" y="${y-(L.length-1)*fs*0.6}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="${c[1]}">${L.map((l,i)=>`<tspan x="${x}" dy="${i?fs*1.15:0}">${l}</tspan>`).join("")}</text>`; });
+  ROAD_LABELS.forEach(([n,x,y,r])=>{ h+=`<text x="${x}" y="${y}" transform="rotate(${r} ${x} ${y})" class="rl" text-anchor="middle">${n}</text>`; });
+  [["G1","Gate 01"],["NSC1","Gate 02"],["G3","Gate 03"],["SVG4","Gate 04"],["G5","Gate 05"],["G6","Gate 06"],["G7","Gate 07"]].forEach(([k,n])=>{ const [x,y]=N[k];
+    h+=`<rect x="${x-11}" y="${y-11}" width="22" height="22" rx="3" fill="#dc2626"/><text x="${x}" y="${y+34}" class="gl" text-anchor="middle">${n}</text>`; });
+  [["UJ","Unity Junction"],["OP","Oasis Pond"],["TRI","Triad"]].forEach(([k,n])=>{ const [x,y]=N[k];
+    h+=`<circle cx="${x}" cy="${y}" r="30" fill="none" stroke="#dc2626" stroke-width="4"/><text x="${x}" y="${y-40}" class="jl" text-anchor="middle">${n}</text>`; });
+  [["A", 833, 309], ["B", 918, 217], ["C", 1005, 309], ["D", 1099, 217], ["E", 1199, 217], ["F", 1277, 217], ["G", 1241, 292], ["H", 1109, 482], ["I", 1217, 482], ["J", 1218, 580]].forEach(([l,x,y])=>{ h+=`<g transform="translate(${x} ${y})"><circle r="19" fill="#fff" stroke="#1e40af" stroke-width="3" opacity=".9"/><text y="7" text-anchor="middle" font-size="20" font-weight="800" fill="#1e40af">${l}</text></g>`; });
+  return h;
+}
+const XY={"main-gate": [885, 1128], "straight": [905, 1108], "bike-1": [886, 1080], "straight-far": [928, 1088], "bike-2": [978, 1012], "dining-from-bike": [886, 1035], "outside-dining": [885, 995], "cafeteria": [886, 935], "cafeteria-view": [887, 875], "space-near-cafeteria": [914, 834], "bike-from-cafeteria": [916, 885], "chanakya-from-cafeteria": [925, 748], "aryabhatta-junction": [889, 805], "junction-board": [890, 782], "junction-board-2": [894, 768], "straight-to-aryabhatta": [895, 742], "way-to-aryabhatta": [899, 690], "kalaiarangam": [905, 612], "hostel-way": [890, 446], "aryabhatta-block": [940, 440], "board-2": [925, 410], "ece": [905, 392], "bme": [965, 412], "bme-hall": [1000, 395], "cp-entry": [1025, 995], "cp-inside": [1160, 880], "cp-exit": [1098, 915], "cp-exit-junction": [1205, 815], "cp-to-chanakya": [1120, 890], "chanakya-long": [1185, 790], "imperial-hall": [1150, 648], "admin-block": [1205, 640], "cdc": [1095, 640], "entry-view": [1000, 1030], "sansk-junction": [1045, 945], "veh-arya-jn": [930, 805], "veh-sign-jn": [860, 776], "gh-road": [1300, 770], "gh-forward": [1405, 765], "gh-forward-left": [1490, 610], "gh-entry": [1610, 528], "maitreyi": [1440, 680], "mb-side-entry": [1520, 545], "coffee-house": [1500, 520], "chan-maitreyi-road": [1265, 725], "cm-road-2": [1281, 660], "lib-walkway": [1310, 507], "to-maitreyi": [1390, 510], "mb-left": [1425, 495], "mb-right": [1430, 528], "kic-entry": [1262, 580], "past-kic": [1280, 470], "oat-junction": [1279, 410], "arc-road": [1300, 335], "bblock-entry": [1305, 285], "oat-entry": [1235, 413], "faso": [1200, 417], "fish-point": [1172, 420], "oat": [1118, 378], "bb-walk": [1157, 385], "bb-chanakya": [1135, 330], "cse-corridor": [1150, 598], "cse-arch": [1160, 470], "cse-fishpond": [1162, 445], "admission": [1185, 575], "gym-left": [860, 775], "gym-walk": [760, 773], "gym-road": [670, 771], "gym": [625, 752], "hb-turn": [540, 767], "hb-gate": [527, 742], "hb-block1": [522, 700], "hb-block2": [521, 650], "hb-road": [518, 560], "sp-complex": [95, 790], "sp3-to-complex": [125, 775], "sp3-back": [118, 805], "sv-to-complex": [445, 779], "sp2-start": [330, 770], "sp2-vivek": [326, 600], "sv-before-3rd": [175, 792], "sv-to-unity": [395, 779], "pc1-to-lake": [950, 840], "nsc1-to-gate2": [1152, 175], "nsc-gate2-gate7": [1080, 118], "nsc-to-mg": [1200, 104], "gate2-to-nsc1": [1152, 215], "nsc1-to-oasis": [1154, 290], "bblock-oasis": [1172, 300], "nsc1-from-oat": [1155, 345], "nsc-gate2-right": [1125, 112], "nsc-from-gate7": [990, 125], "p94": [905, 600], "p93": [900, 652], "p95": [966, 440], "p125": [1171, 419], "p114": [1197, 416], "p113": [1209, 414], "p112": [1226, 412], "p111": [1256, 408], "p110": [1279, 407], "p96": [1164, 451], "p115": [1164, 466], "p109": [1168, 528], "p98": [1168, 582], "p108": [1166, 590], "p107": [1163, 601], "p106": [1161, 608], "p104": [1156, 626], "p99": [1168, 582], "p103": [1198, 644], "p100": [1260, 636], "p101": [1256, 637], "p102": [1273, 632], "p119": [1156, 352], "p118": [1158, 396], "p117": [1160, 402], "p116": [1161, 413], "p120": [1168, 315], "p121": [1138, 389], "p122": [1115, 372], "p124": [1130, 341], "p131": [1109, 426], "p127": [1139, 423], "p130": [935, 441], "p133": [910, 361], "p134": [922, 438], "p129": [921, 437], "p128": [918, 417], "p139": [920, 458], "p138": [908, 443], "p142": [872, 444], "p136": [821, 446], "p140": [785, 448], "p137": [864, 444], "p141": [546, 457], "p145": [1215, 807], "p148": [1483, 631], "p149": [1482, 515], "p150": [1490, 518], "p151": [1520, 530], "p168": [1537, 537], "p169": [1442, 511], "p153": [1426, 510], "p155": [1295, 507], "p154": [1294, 507], "p158": [1325, 547], "p165": [1345, 600], "p160": [1340, 587], "p166": [1312, 514], "p161": [1376, 692], "p163": [1372, 679], "p162": [1396, 757], "p167": [1258, 756], "p171": [1280, 497], "p172": [1302, 332], "p173": [1329, 108], "p175": [1006, 689], "p176": [906, 763], "p180": [1160, 738], "p181": [1166, 686], "p179": [1188, 737], "p178": [886, 888], "p146": [1256, 763], "p126": [1215, 446], "p132": [950, 364], "p135": [892, 364], "p159": [1318, 520], "p170": [1460, 540], "p123": [1155, 341], "p143": [1074, 937], "p147": [1270, 770], "p105": [1150, 598]};
+return {svg:basemap(), XY};
+})();
+(function(){
+  const box=document.createElement("div"); box.id="mini"; box.title="Tap to enlarge the map";
+  box.innerHTML=`<svg id="miniSvg" preserveAspectRatio="xMidYMid slice"></svg><div class="mini-cap" id="miniCap"></div><button id="miniClose" title="Close map">×</button>`;
+  document.getElementById("stage").appendChild(box);
+  const sv=document.getElementById("miniSvg"), XY=MINI.XY;
+  let hasAng=false, pos=null, from=null, t0=0, dur=1, view=null, rafId=0, big=false, lastId=null, lastAng=0;
+  const ease=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
+  const routeNow=()=>{ const r=TOURS[activeRoute]; return (r&&current&&r.includes(current))?r:null; };
+  function angle(a,b){ return Math.atan2(b[0]-a[0], -(b[1]-a[1]))*180/Math.PI; }
+  function draw(){
+    const r=routeNow(); let h=MINI.svg, ang=lastAng;
+    const W=(activeRoute==="__walk"&&window.WROUTE&&WROUTE.idx[current]!=null)?WROUTE:null;
+    if(W){ const k=W.idx[current], done=W.line.slice(0,k+1), left=W.line.slice(k);
+      if(left.length>1) h+=`<polyline points="${left.join(" ")}" fill="none" stroke="#c2410c" stroke-width="10" stroke-dasharray="4 14" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/>`;
+      if(done.length>1) h+=`<polyline points="${done.join(" ")}" fill="none" stroke="#c2410c" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>`;
+      const end=W.line[W.line.length-1]; h+=`<g transform="translate(${end[0]} ${end[1]})"><circle r="17" fill="#15803d" stroke="#fff" stroke-width="5"/><text y="-26" text-anchor="middle" class="mm-end">Destination</text></g>`; }
+    else if(r){ const i=r.indexOf(current), pts=r.map(id=>XY[id]).filter(Boolean);
+      const done=r.slice(0,i+1).map(id=>XY[id]).filter(Boolean), left=r.slice(i).map(id=>XY[id]).filter(Boolean);
+      if(left.length>1) h+=`<polyline points="${left.join(" ")}" fill="none" stroke="#c2410c" stroke-width="10" stroke-dasharray="4 14" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/>`;
+      if(done.length>1) h+=`<polyline points="${done.join(" ")}" fill="none" stroke="#c2410c" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>`;
+      const end=pts[pts.length-1]; if(end) h+=`<g transform="translate(${end[0]} ${end[1]})"><circle r="17" fill="#15803d" stroke="#fff" stroke-width="5"/><text y="-26" text-anchor="middle" class="mm-end">Destination</text></g>`; }
+    if(big) SPOTS.forEach(s=>{ const p=XY[s.id]; if(p&&s.id!==current) h+=`<circle class="mm-spot" data-go="${s.id}" cx="${p[0]}" cy="${p[1]}" r="6"><title>${s.name}</title></circle>`; });
+    if(pos) h+=`<g transform="translate(${pos[0]} ${pos[1]})"><circle r="16" fill="#2563eb" opacity=".25"><animate attributeName="r" values="14;34;14" dur="1.6s" repeatCount="indefinite"/></circle>${hasAng?`<g transform="rotate(${ang})"><path d="M0 -40 L17 -6 L0 -14 L-17 -6Z" fill="#2563eb" stroke="#fff" stroke-width="3"/></g>`:""}<circle r="14" fill="#2563eb" stroke="#fff" stroke-width="5"/></g>`;
+    sv.innerHTML=h;
+  }
+  function target(){
+    if(big){ const r=routeNow(); const pts=((activeRoute==="__walk"&&window.WROUTE)?WROUTE.line.slice():(r?r.map(id=>XY[id]):[pos])).filter(Boolean); if(pos) pts.push(pos);
+      let x0=Math.min(...pts.map(p=>p[0])),x1=Math.max(...pts.map(p=>p[0])),y0=Math.min(...pts.map(p=>p[1])),y1=Math.max(...pts.map(p=>p[1]));
+      const w=Math.max(900,x1-x0+260), hh=Math.max(700,y1-y0+260); return [(x0+x1)/2-w/2,(y0+y1)/2-hh/2,w,hh]; }
+    const w=innerWidth<861?520:560; return [pos[0]-w/2,pos[1]-w/2,w,w];
+  }
+  function frame(now){
+    const k=Math.min(1,(now-t0)/dur), e=ease(k);
+    if(from&&XY[lastId]) pos=[from[0]+(XY[lastId][0]-from[0])*e, from[1]+(XY[lastId][1]-from[1])*e];
+    const T=target(); view=view?view.map((v,i)=>v+(T[i]-v)*(k>=1?1:.12)):T;
+    sv.setAttribute("viewBox",view.map(v=>v.toFixed(1)).join(" ")); draw();
+    if(k<1||view.some((v,i)=>Math.abs(v-T[i])>.5)) rafId=requestAnimationFrame(frame);
+  }
+  function update(){
+    const id=current, p=XY[id]; if(!p){ box.style.display="none"; return; } box.style.display="";
+    const r=routeNow(), i=r?r.indexOf(id):-1;
+    const nxt=r&&r[i+1]&&XY[r[i+1]], prv=lastId&&lastId!==id&&XY[lastId];
+    hasAng=true; if(nxt) lastAng=angle(p,nxt); else if(prv) lastAng=angle(prv,p); else if(r&&r[i-1]&&XY[r[i-1]]) lastAng=angle(XY[r[i-1]],p); else hasAng=false;
+    from=pos&&lastId!==id?pos.slice():null; if(!pos) pos=p.slice(); lastId=id;
+    t0=performance.now(); dur=from?1600:1;
+    document.getElementById("miniCap").textContent=r?`Stop ${i+1} of ${r.length}`:"You are here";
+    cancelAnimationFrame(rafId); rafId=requestAnimationFrame(frame);
+  }
+  const _go=go; go=function(id,fromTour){ _go(id,fromTour); update(); };
+  box.addEventListener("click",e=>{ if(e.target.closest("#miniClose")){ big=false; box.classList.remove("big"); update(); e.stopPropagation(); return; }
+    if(e.target.closest("[data-go]")){ big=false; box.classList.remove("big"); return; }
+    if(!big){ big=true; box.classList.add("big"); update(); } });
+  new MutationObserver(()=>sv.setAttribute("preserveAspectRatio", big?"xMidYMid meet":"xMidYMid slice")).observe(box,{attributes:true,attributeFilter:["class"]});
+  addEventListener("resize",update);
+  if(current) update();
+})();
+</script>
+
+<script>
+/* ---------- any place → any place: shortest route on roads & walkways ---------- */
+const WNET={"nodes": {"G1": [885, 1140, "Gate 01"], "OLV": [885, 990, "Olive Dining"], "PAV": [887, 845, "Pavilion"], "UJ": [890, 775, "Unity Junction"], "KW1": [905, 600, "Sanskriti Auditorium"], "EVK": [922, 442, "Kamraj Walkway / EVR Periyar Walkway"], "EVA": [1010, 437, "Aryabhatta Block (south)"], "G3": [778, 448, "Gate 03"], "EVW": [520, 458, "EVR Periyar Walkway (west end)"], "TH": [517, 330, "Thiruvalluvar Hostel"], "G7C": [515, 183, "NSC Bose Road (west corner)"], "G7": [750, 150, "Gate 07"], "NSC1": [1149, 108, "Gate 02"], "NSCM": [1155, 330, "NSC Bose Road I Cross"], "NSCE": [1329, 100, "NSC Bose Road / MG Road"], "OP": [1162, 420, "Oasis Pond"], "MGN1": [1279, 405, "MG Road (Oasis turn)"], "MGN2": [1324, 260, "MG Road at ARC"], "GDJ": [1280, 507, "GD Naidu Walkway junction"], "GEO": [1282, 630, "GeoSpace"], "TRI": [1255, 770, "Triad"], "PC2E": [1205, 775, "Phoenix Circle II Cross (east)"], "PC2N": [1055, 652, "Phoenix Circle II Cross"], "PC1": [1060, 950, "Phoenix Circle I Cross / MG Road"], "MGP": [985, 1040, "MG Road (Pavilion Parking)"], "LVP": [1155, 862, "MG Road (Lake View Parking)"], "SNR": [1400, 770, "Sarojini Naidu Road"], "SNX": [1539, 538, "Sarojini Naidu Road / KPR Farms Road"], "GDE": [1475, 512, "Mythreyi Block"], "KFR": [1660, 525, "KPR Farms Road (Girls Hostels)"], "G5": [1709, 515, "Gate 05"], "G6": [1799, 530, "Gate 06"], "SNG": [1625, 250, "Sarojini Naidu Road (Ganga Hostel)"], "SNN": [1680, 100, "Overhead Water Tank"], "SVF": [625, 770, "Fitness Studio"], "SVG4": [527, 767, "Gate 04"], "SVC": [520, 600, "Cholan Hostel"], "SV2": [330, 785, "SV Patel Road II Cross"], "SV2N": [323, 440, "SV Patel Road II Cross (north)"], "SV3": [120, 795, "SV Patel Road III Cross"], "CHJ": [1150, 648, "Chanakya Block (I & J entry)"], "CHC": [1170, 575, "Chanakya corridor (Admission Office)"], "CFH": [1500, 522, "Coffee House"], "LIB": [1310, 507, "GD Naidu Walkway (Central Library)"], "BBW": [1157, 385, "NSC Bose Road I Cross (Aryabhatta B-side entry)"], "MED": [1162, 604, "Chanakya I Block (Medical Room)"], "PVL": [862, 812, "Pavilion"], "VNH": [1295, 507, "GD Naidu Walkway (Veena Hall turn)"], "FSO": [1226, 412, "EVR Periyar Walkway at FASO / ATMs"], "ARY": [905, 330, "Aryabhatta B Block entrance"], "PVP": [960, 945, "Pavilion (2 Wheelers) Parking"], "BHE": [1180, 300, "Bhaskara Block entrance (1st Cross side)"], "ARB": [1125, 392, "Aryabhatta Block (Symphony Amphitheatre side entry)"], "OAT": [1105, 352, "Symphony Amphitheatre"], "CJN": [1228, 452, "Chanakya J Block entry (Oasis Pond side)"], "ECE": [985, 335, "Aryabhatta C Block entrance"], "CHE": [868, 335, "Aryabhatta A Block entrance"], "CVR": [915, 392, "CV Raman Square"], "MBA": [1360, 640, "KPR Business School (MBA Block)"], "CJX": [1245, 640, "Chanakya J Block (KIC)"], "PPH": [523, 690, "SV Patel Road I Cross (Pandian & Pallavan Hostels)"]}, "edges": [["G1", "OLV", "Kamraj Walkway", 0], ["OLV", "PAV", "Kamraj Walkway", 0], ["PAV", "UJ", "Kamraj Walkway", 0], ["UJ", "KW1", "Kamraj Walkway", 0], ["KW1", "EVK", "Kamraj Walkway", 0], ["EVK", "EVA", "EVR Periyar Walkway", 0], ["EVA", "OP", "EVR Periyar Walkway", 0], ["EVK", "G3", "EVR Periyar Walkway", 0], ["G3", "EVW", "EVR Periyar Walkway", 0], ["EVW", "TH", "SV Patel Road I Cross", 0], ["TH", "G7C", "SV Patel Road I Cross", 0], ["G7C", "G7", "NSC Bose Road", 0], ["G7", "NSC1", "NSC Bose Road", 0], ["NSC1", "NSCE", "NSC Bose Road", 0], ["NSC1", "NSCM", "NSC Bose Road I Cross", 0], ["NSCM", "BBW", "NSC Bose Road I Cross", 0], ["NSCE", "MGN2", "MG Road", 0], ["MGN2", "MGN1", "MG Road", 0], ["OP", "FSO", "EVR Periyar Walkway", 0], ["MGN1", "GDJ", "MG Road", 0], ["GDJ", "GEO", "MG Road", 0], ["GEO", "TRI", "MG Road", 0], ["GDJ", "VNH", "GD Naidu Walkway", 0], ["G1", "MGP", "MG Road", 0], ["MGP", "PC1", "MG Road", 0], ["PC1", "LVP", "MG Road", 0], ["LVP", "TRI", "MG Road", 0], ["UJ", "PC1", "Phoenix Circle I Cross", 0], ["UJ", "PC2N", "Phoenix Circle II Cross", 0], ["PC2N", "PC2E", "Phoenix Circle II Cross", 0], ["PC2E", "TRI", "Phoenix Circle II Cross", 0], ["TRI", "SNR", "Sarojini Naidu Road", 0], ["SNR", "SNX", "Sarojini Naidu Road", 0], ["SNX", "CFH", "GD Naidu Walkway", 0], ["SNX", "KFR", "KPR Farms Road", 0], ["KFR", "G5", "KPR Farms Road", 0], ["G5", "G6", "KPR Farms Road", 0], ["SNX", "SNG", "Sarojini Naidu Road", 0], ["SNG", "SNN", "Sarojini Naidu Road", 0], ["UJ", "SVF", "SV Patel Road", 0], ["SVF", "SVG4", "SV Patel Road", 0], ["SVG4", "PPH", "SV Patel Road I Cross", 0], ["SVC", "EVW", "SV Patel Road I Cross", 0], ["SVG4", "SV2", "SV Patel Road", 0], ["SV2", "SV3", "SV Patel Road", 0], ["SV2", "SV2N", "SV Patel Road II Cross", 0], ["CFH", "GDE", "GD Naidu Walkway", 0], ["LIB", "GDE", "GD Naidu Walkway", 0], ["BBW", "OP", "NSC Bose Road I Cross", 0], ["PPH", "SVC", "SV Patel Road I Cross", 0], ["LVP", "PC2E", "Phoenix Circle II Cross", 0], ["PC2E", "CHJ", "Chanakya forecourt", 0], ["CHJ", "MED", "Chanakya Block corridor (indoor)", 0], ["CHC", "OP", "Chanakya H side to Oasis Pond", 0], ["CHJ", "CJX", "Chanakya J Block corridor (indoor)", 0], ["CJX", "GEO", "Chanakya J Block corridor to MG Road (indoor)", 0], ["MED", "CHC", "Chanakya Block corridor (indoor)", 0], ["ARY", "CVR", "Aryabhatta B Block entrance", 0], ["MGP", "PVP", "Pavilion Parking entry 2 (from MG Road)", 1], ["PAV", "PVP", "Pavilion Parking (from food courts)", 1], ["UJ", "PVP", "Pavilion Parking (from Unity Square)", 0], ["BHE", "NSCM", "Bhaskara Block entrance path", 0], ["ARB", "BBW", "Aryabhatta Block B side exit", 0], ["ARB", "OAT", "Aryabhatta Block to Symphony Amphitheatre", 0], ["OAT", "NSCM", "Symphony Amphitheatre path", 0], ["OP", "CJN", "Oasis Pond to Chanakya J Block entry", 0], ["CJN", "CJX", "Chanakya J Block corridor (indoor)", 0], ["CVR", "ECE", "Aryabhatta C Block", 0], ["CVR", "CHE", "Aryabhatta A Block", 0], ["EVK", "CVR", "CV Raman Square", 0], ["LIB", "MBA", "MBA Block courtyard", 0], ["MBA", "SNR", "MBA Block entrance road", 0], ["FSO", "MGN1", "EVR Periyar Walkway", 0], ["VNH", "LIB", "GD Naidu Walkway", 0], ["UJ", "PVL", "Pavilion path (from Unity Junction)", 0]], "photos": {"G1>OLV": [["main-gate", 0.0, ""], ["bike-1", 0.35, ""], ["dining-from-bike", 0.65, ""]], "G1>MGP": [["main-gate", 0.0, ""], ["straight", 0.25, ""], ["straight-far", 0.5, ""]], "OLV>G1": [["outside-dining", 0.05, ""]], "OLV>PAV": [["cafeteria", 0.35, ""]], "PAV>UJ": [["aryabhatta-junction", 0.45, ""]], "UJ>KW1": [["junction-board", 0.0, "PAV"], ["straight-to-aryabhatta", 0.12, ""], ["way-to-aryabhatta", 0.5, ""]], "EVK>G3": [["p138", 0.1, ""], ["hostel-way", 0.15, ""], ["p142", 0.35, ""], ["p136", 0.7, ""]], "MGP>PC1": [["cp-entry", 0.5, ""], ["entry-view", 0.85, ""]], "PC1>LVP": [["cp-exit", 0.4, ""]], "LVP>PC2E": [["cp-to-chanakya", 0.2, ""], ["chanakya-long", 0.9, ""]], "PC2E>CHJ": [["imperial-hall", 0.8, ""]], "CHJ>MED": [["cse-corridor", 0.83, ""]], "CHC>OP": [["cse-arch", 0.6, ""], ["p96", 0.8, ""], ["cse-fishpond", 0.95, ""]], "LVP>TRI": [["cp-exit-junction", 0.5, ""]], "TRI>SNR": [["gh-road", 0.3, ""], ["gh-forward", 0.95, ""]], "SNR>SNX": [["gh-forward-left", 0.6, ""]], "SNX>CFH": [["mb-side-entry", 0.6, ""]], "SNX>KFR": [["gh-entry", 0.5, ""]], "TRI>GEO": [["p146", 0.05, "SNR"], ["chan-maitreyi-road", 0.3, ""], ["cm-road-2", 0.75, ""]], "VNH>LIB": [["lib-walkway", 0.8, ""]], "LIB>GDE": [["to-maitreyi", 0.5, ""], ["p169", 0.8, ""]], "GDJ>MGN1": [["past-kic", 0.4, ""], ["oat-junction", 0.95, ""]], "MGN1>MGN2": [["arc-road", 0.5, ""]], "MGN1>FSO": [["oat-entry", 0.7777777777777777, ""]], "FSO>OP": [["faso", 0.36363636363636365, ""], ["fish-point", 0.8545454545454545, ""]], "OP>BBW": [["bb-walk", 0.9, ""]], "BBW>NSCM": [["nsc1-from-oat", 0.5, ""]], "NSCM>NSC1": [["nsc1-to-gate2", 0.75, ""]], "NSC1>NSCM": [["gate2-to-nsc1", 0.3, ""], ["nsc1-to-oasis", 0.85, ""]], "NSC1>G7": [["nsc-gate2-right", 0.12, ""], ["nsc-gate2-gate7", 0.3, ""]], "G7>NSC1": [["nsc-from-gate7", 0.6, ""]], "NSC1>NSCE": [["nsc-to-mg", 0.3, ""]], "UJ>SVF": [["veh-sign-jn", 0.05, "PC1"], ["gym-left", 0.08, "PAV"], ["gym-walk", 0.5, ""], ["gym-road", 0.85, ""]], "SVF>SVG4": [["hb-turn", 0.9, ""]], "SVG4>PPH": [["hb-gate", 0.3, ""]], "PPH>SVC": [["hb-block2", 0.5, ""]], "SVC>EVW": [["hb-road", 0.3, ""]], "SVG4>SV2": [["sv-to-complex", 0.45, ""]], "SV2>SV2N": [["sp2-start", 0.03, ""], ["sp2-vivek", 0.5, ""]], "SV2>SV3": [["sp2-start", 0.0, ""], ["sv-before-3rd", 0.7, ""]], "SV3>SV2": [["sp3-back", 0.05, ""]], "SV2>SVG4": [["sv-to-unity", 0.3, ""]], "UJ>PC1": [["pc1-to-lake", 0.3, ""]], "PC1>UJ": [["sansk-junction", 0.1, ""], ["veh-arya-jn", 0.85, ""]], "UJ>PC2N": [["chanakya-from-cafeteria", 0.2, ""]], "KW1>UJ": [["p94", 0.0, ""], ["p93", 0.3, ""]], "EVK>EVA": [["p130", 0.15, ""], ["p95", 0.5, ""]], "OP>FSO": [["p125", 0.14545454545454545, ""], ["p114", 0.5454545454545454, ""]], "FSO>MGN1": [["p111", 0.5555555555555556, ""]], "MGN1>GDJ": [["p110", 0.02, ""], ["p171", 0.9, ""]], "OP>CHC": [["p115", 0.3, ""], ["p109", 0.7, ""]], "CHC>MED": [["p98", 0.25, ""], ["p108", 0.5, ""]], "MED>CHJ": [["p104", 0.5, ""]], "MED>CHC": [["p99", 0.75, ""]], "CHJ>CJX": [["p103", 0.5, ""]], "GEO>CJX": [["p100", 0.6, ""]], "CJX>GEO": [["p101", 0.3, ""], ["p102", 0.75, ""]], "NSCM>BBW": [["p123", 0.2, ""], ["p119", 0.4, ""]], "BBW>OP": [["p118", 0.3, ""], ["p116", 0.8, ""]], "EVA>OP": [["p131", 0.65, ""], ["p127", 0.85, ""]], "ARY>CVR": [["p133", 0.5, ""]], "CVR>ARY": [["aryabhatta-block", 0.6, ""]], "CVR>ECE": [["aryabhatta-block", 0.2, ""], ["board-2", 0.5, ""], ["ece", 0.9, ""]], "EVK>KW1": [["p134", 0.02, ""], ["p139", 0.1, ""]], "CVR>EVK": [["p129", 0.9, ""]], "EVK>CVR": [["p128", 0.5, ""]], "G3>EVK": [["p140", 0.05, ""], ["p137", 0.6, ""]], "TRI>LVP": [["p145", 0.4, ""]], "SNX>SNR": [["p148", 0.4, ""]], "GDE>CFH": [["p149", 0.3, ""], ["p150", 0.6, ""]], "CFH>SNX": [["p151", 0.5, ""], ["p168", 0.95, ""]], "GDE>LIB": [["p153", 0.3, ""]], "VNH>GDJ": [["p155", 0.5, ""]], "GDJ>VNH": [["p154", 0.95, ""]], "LIB>MBA": [["p158", 0.3, ""], ["p165", 0.7, ""]], "MBA>LIB": [["p160", 0.4, ""], ["p166", 0.95, ""]], "SNR>MBA": [["p161", 0.6, ""]], "MBA>SNR": [["p163", 0.3, ""], ["p162", 0.9, ""]], "GEO>TRI": [["p167", 0.9, ""]], "MGN2>MGN1": [["p172", 0.5, ""]], "NSCE>MGN2": [["p173", 0.05, ""]], "PC2N>UJ": [["p175", 0.3, ""], ["p176", 0.9, ""]], "PC2E>PC2N": [["p180", 0.3, ""]], "CHJ>PC2E": [["p181", 0.3, ""], ["p179", 0.7, ""]], "PAV>OLV": [["p178", 0.3, ""]], "BHE>NSCM": [["p120", 0.5, ""]], "NSCM>BHE": [["bblock-oasis", 0.8, ""]], "ARB>BBW": [["p121", 0.4, ""]], "ARB>OAT": [["p122", 0.5, ""]], "OAT>NSCM": [["p124", 0.5, ""]], "OP>CJN": [["p126", 0.8, ""]], "ECE>CVR": [["p132", 0.5, ""]], "CHE>CVR": [["p135", 0.5, ""]], "MGP>PVP": [["bike-2", 0.3, ""]], "PAV>PVP": [["bike-from-cafeteria", 0.4, ""]], "UJ>PVP": [["space-near-cafeteria", 0.35, ""]], "LVP>PC1": [["p143", 0.85, ""]], "SNR>TRI": [["p147", 0.9, ""]]}, "places": [["Gate 01 (Main Entrance)", "G1", [], ""], ["Gate 02", "NSC1", [], ""], ["Gate 03", "G3", [], ""], ["Gate 04", "SVG4", [], ""], ["Gate 05", "G5", [], ""], ["Gate 06", "G6", [], ""], ["Gate 07", "G7", [], ""], ["Admission Office (Chanakya H Block, Ground Floor)", "CHC", ["admission"], "➜ Admission Office: Chanakya H Block, Ground Floor"], ["Department of CSBS (Chanakya H Block, 2nd Floor)", "CHC", [], "➜ CSBS Department: Chanakya H Block, 2nd Floor"], ["Medical Room (Chanakya I Block, Ground Floor)", "MED", ["p107"], "➜ Medical Room: Chanakya I Block, Ground Floor"], ["IIPC & Placement Training (Chanakya I Block)", "MED", ["p106"], ""], ["Students Affairs (Chanakya I Block, 1st Floor)", "MED", [], "➜ Students Affairs: Chanakya I Block, 1st Floor"], ["Royal Kitchen Food Court", "BBW", ["p117"], ""], ["Career Advancement Cell – CAC (Chanakya I Block, Ground Floor)", "MED", ["p105"], "➜ CAC: Chanakya I Block, Ground Floor"], ["HDFC ATM / Punjab National Bank ATM", "FSO", ["p113", "p112"], ""], ["Aryabhatta A Block", "CHE", [], ""], ["Chemical Department (Aryabhatta A Block, 1st Floor)", "CHE", [], "➜ Chemical Department: Aryabhatta A Block, 1st Floor"], ["AIML Department (Aryabhatta A Block, 2nd Floor)", "CHE", [], "➜ AIML Department: Aryabhatta A Block, 2nd Floor"], ["Gitam Hall (Aryabhatta Block, Ground Floor)", "CVR", [], "➜ Gitam Hall: Aryabhatta Block, Ground Floor"], ["KIC (Chanakya J Block)", "CJX", ["p103"], ""], ["Aryabhatta B Block", "ARY", ["board-2"], ""], ["IT Department (Aryabhatta B Block, 2nd Floor)", "ARY", [], "➜ IT Department: Aryabhatta B Block, 2nd Floor"], ["Sangam Hall (Aryabhatta B Block, Ground Floor)", "ARY", [], "➜ Sangam Hall: Aryabhatta B Block, Ground Floor"], ["Aryabhatta Block (Symphony Amphitheatre side entry)", "ARB", ["bb-chanakya"], ""], ["CSE Department (Aryabhatta D Block, 1st Floor)", "ARB", ["bb-chanakya"], "➜ CSE Department: Aryabhatta D Block, 1st Floor (right side)"], ["Aryabhatta D Block", "ARB", ["bb-chanakya"], ""], ["ECE Department (Aryabhatta C Block)", "ECE", [], "➜ ECE Department: Aryabhatta C Block"], ["Aryabhatta C Block", "ECE", [], ""], ["BME Department (Aryabhatta B Block, Ground Floor)", "ARY", ["bme-hall"], "➜ BME Department: Aryabhatta B Block, Ground Floor"], ["Bhaskara Block (ARC side, MG Road)", "MGN2", ["bblock-entry"], ""], ["Mechanical Department (Bhaskara F Block, 2nd Floor)", "MGN2", ["bblock-entry"], "➜ Mechanical Department: Bhaskara F Block, 2nd Floor"], ["Bhaskara Block (Oasis Pond side)", "BHE", [], ""], ["EEE Department (Bhaskara E Block, 1st Floor)", "BHE", [], "➜ EEE Department: Bhaskara E Block, 1st Floor"], ["Civil Department (Bhaskara G Block, 2nd Floor)", "BHE", [], "➜ Civil Department: Bhaskara G Block, 2nd Floor"], ["Mechatronics Department (Bhaskara G Block, 1st Floor)", "BHE", [], "➜ Mechatronics: Bhaskara G Block, 1st Floor"], ["AeRobotics Centre (ARC) & Racing Bay", "MGN2", [], ""], ["Career Development Centre – CDC (Chanakya J Block, 1st Floor)", "PC2E", ["cdc"], "➜ CDC: Chanakya J Block, 1st Floor"], ["Controller of Examinations – CoE (Chanakya J Block, 2nd Floor)", "PC2E", ["cdc"], "➜ CoE: Chanakya J Block, 2nd Floor"], ["Principal Office (Chanakya H Block, Ground Floor)", "PC2E", ["admin-block"], "➜ Principal Office: Chanakya H Block, Ground Floor"], ["Chanakya Block (I & J entry)", "CHJ", [], ""], ["KIC & Chanakya I Block", "GEO", ["kic-entry"], ""], ["Central Library", "LIB", ["p157"], ""], ["Raagam Hall (2nd Floor, above Central Library)", "LIB", ["p159"], "➜ Raagam Hall: 2nd Floor, above the Central Library"], ["Veena Hall (Mythreyi M Block, Ground Floor)", "VNH", [], "➜ Veena Hall: Mythreyi M Block, Ground Floor – turn left here"], ["Thanam Hall (F Block, 2nd Floor)", "MGN2", ["bblock-entry"], "➜ Thanam Hall: F Block, 2nd Floor"], ["KPR Business School (MBA Block)", "MBA", ["p164"], ""], ["CV Raman Square", "CVR", [], ""], ["Coffee House", "CFH", ["coffee-house"], ""], ["Mythreyi Block K & L (MBA)", "SNR", ["maitreyi"], ""], ["Mythreyi Block – M Block", "GDE", ["mb-left"], ""], ["Mythreyi Block – L Block (AD Dept)", "GDE", ["mb-right"], ""], ["Open Air Theatre (Symphony Amphitheatre)", "OAT", ["oat"], ""], ["Oasis Pond", "OP", [], ""], ["Sanskruthi Auditorium", "KW1", ["kalaiarangam"], ""], ["Olive Dining", "OLV", [], ""], ["Pavilion & Food Court", "PAV", ["cafeteria-view"], ""], ["Pavilion", "PVL", [], ""], ["Pavilion (2 Wheelers) Parking", "PVP", [], ""], ["Lake View Parking", "LVP", ["cp-inside"], ""], ["Mahogany Parking", "NSCE", [], ""], ["Phoenix Circle", "PC1", [], ""], ["Unity Junction", "UJ", [], ""], ["Triad", "TRI", [], ""], ["Central Park", "MGN1", [], ""], ["GeoSpace", "GEO", [], ""], ["Gym (KPR Fitness Studio)", "SVF", ["gym"], ""], ["KPR Sports Complex", "SV3", ["sp3-to-complex", "sp-complex"], ""], ["Girls Hostels (Yamuna & Kaveri)", "KFR", [], ""], ["Ganga Hostel", "SNG", [], ""], ["Narmadha Hostel", "G5", [], ""], ["Pandian & Pallavan Hostels", "PPH", ["hb-block1"], ""], ["Cholan Hostel", "SVC", [], ""], ["Thiruvalluvar Hostel", "TH", [], ""], ["Cheran Hostel", "EVW", ["p141"], ""], ["Vivekananda & Bharathi Hostels", "SV2N", [], ""], ["Overhead Water Tank / Aero Zone", "SNN", [], ""]]};
+(function(){
+  const ND=WNET.nodes, adj={}; Object.keys(ND).forEach(k=>adj[k]=[]);
+  const road={};
+  WNET.edges.forEach(([a,b,r,ind])=>{ const w=Math.hypot(ND[a][0]-ND[b][0],ND[a][1]-ND[b][1])*(ind?3:1); adj[a].push([b,w]); adj[b].push([a,w]); road[a+">"+b]=r; road[b+">"+a]=r; });
+  function shortest(s,t){ const d={[s]:0},pr={},done=new Set(); while(true){ let u=null; for(const k in d) if(!done.has(k)&&(u===null||d[k]<d[u])) u=k; if(u===null) return null; if(u===t) break; done.add(u);
+      adj[u].forEach(([v,w])=>{ if(d[u]+w<(d[v]??Infinity)){ d[v]=d[u]+w; pr[v]=u; } }); }
+    const p=[t]; while(p[0]!==s) p.unshift(pr[p[0]]); return p; }
+  const brg=(p,q)=>(Math.atan2(q[0]-p[0],-(q[1]-p[1]))*180/Math.PI+360)%360;
+  const GAP_IMG="data:image/svg+xml;utf8,"+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="750" height="1000" viewBox="0 0 750 1000"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8e4d8"/><stop offset="1" stop-color="#cfc9b8"/></linearGradient></defs><rect width="750" height="1000" fill="url(#g)"/><path d="M375 1000 L330 560 L420 560 Z" fill="#fff" opacity=".55"/><g transform="translate(375 400)"><circle r="70" fill="#c2410c"/><path d="M0 -38 L28 22 L0 8 L-28 22Z" fill="#fff"/></g><text x="375" y="540" text-anchor="middle" font-family="system-ui,sans-serif" font-size="40" font-weight="700" fill="#1f2a24">No photo here yet</text><text x="375" y="592" text-anchor="middle" font-family="system-ui,sans-serif" font-size="28" fill="#4b5563">Follow the map in the corner</text></svg>`);
+  const esc=t=>String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  function lines(t,n){ const w=t.split(" "),o=[]; let l=""; w.forEach(x=>{ if((l+" "+x).trim().length>n){ o.push(l.trim()); l=x; } else l+=" "+x; }); o.push(l.trim()); return o; }
+  function gapImg(r,to){ const T=lines("towards "+to,30);
+    return "data:image/svg+xml;utf8,"+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="750" height="1000" viewBox="0 0 750 1000"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8e4d8"/><stop offset="1" stop-color="#cfc9b8"/></linearGradient></defs><rect width="750" height="1000" fill="url(#g)"/><path d="M375 1000 L330 640 L420 640 Z" fill="#fff" opacity=".55"/><g transform="translate(375 300)"><circle r="70" fill="#c2410c"/><path d="M0 -38 L28 22 L0 8 L-28 22Z" fill="#fff"/></g><text x="375" y="440" text-anchor="middle" font-family="system-ui,sans-serif" font-size="30" fill="#4b5563">Walk along</text><text x="375" y="492" text-anchor="middle" font-family="system-ui,sans-serif" font-size="42" font-weight="700" fill="#1f2a24">${esc(r)}</text>${T.map((l,i)=>`<text x="375" y="${545+i*38}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="30" fill="#1f2a24">${esc(l)}</text>`).join("")}<text x="375" y="${600+T.length*38}" text-anchor="middle" font-family="system-ui,sans-serif" font-size="24" fill="#6b7280">No photo here yet · follow the map</text></svg>`); }
+  const HEAD={};
+  function gapSpot(a,b,prev){ const id="gap:"+a+">"+b; if(!byId[id]){ const m=[(ND[a][0]+ND[b][0])/2,(ND[a][1]+ND[b][1])/2];
+      const s={id,name:"Walk along "+road[a+">"+b]+" towards "+ND[b][2],img:gapImg(road[a+">"+b],ND[b][2]),x:0,y:0,heading:0,desc:"",links:[],gap:true}; SPOTS.push(s); byId[id]=s; MINI.XY[id]=m; }
+    return id; }
+  function placeFirstView(i){ const pl=WNET.places[i]; if(pl[2].length) return pl[2][0];
+    for(const [v] of adj[pl[1]]){ const L=WNET.photos[pl[1]+">"+v]; if(L&&L.length) return L[0][0]; } return null; }
+  window.wRoute=function(fi,ti){
+    const F=WNET.places[fi], T=WNET.places[ti]; const path=shortest(F[1],T[1]); if(!path) return null;
+    const seq=[], line=[ND[path[0]].slice(0,2)], idx={};
+    const push=(id,xy,h)=>{ if(seq[seq.length-1]===id) return; seq.push(id); if(xy){ line.push(xy); } idx[id]=line.length-1; if(h!=null) HEAD[id]=h; };
+    for(let i=0;i<path.length-1;i++){ const a=path[i], b=path[i+1], k=a+">"+b, h=brg(ND[a],ND[b]);
+      const L=(WNET.photos[k]||[]).filter(([id,t,via])=>byId[id]&&(!via||via===path[i-1]));
+      if(L.length) L.forEach(([id,t])=>{ const xy=[ND[a][0]+(ND[b][0]-ND[a][0])*t, ND[a][1]+(ND[b][1]-ND[a][1])*t]; MINI.XY[id]=MINI.XY[id]||xy; push(id,xy,h); });
+      
+      line.push(ND[b].slice(0,2)); }
+    T[2].forEach(id=>{ if(!byId[id]) return; const xy=MINI.XY[id]; const last=line[line.length-1]; push(id,xy, xy?brg(last,xy):null); });
+    if(!seq.length){ const v=placeFirstView(ti); if(v){ seq.push(v); idx[v]=0; } }
+    return {seq,line,idx,path,note:T[3]};
+  };
+  function wire(seq){
+    for(let i=0;i<seq.length-1;i++){ const a=seq[i], b=seq[i+1]; link(a,b);
+      DIRS[a]=DIRS[a]||{}; DIRS[b]=DIRS[b]||{};
+      if(!DIRS[a][b]){ const pa=MINI.XY[a], pb=MINI.XY[b]; let r=0; if(pa&&pb&&HEAD[a]!=null){ r=((brg(pa,pb)-HEAD[a]+540)%360)-180; }
+        DIRS[a][b]= Math.abs(r)<50?"ahead":Math.abs(r)>140?"back":(r<0?"left":"right"); }
+      if(!DIRS[b][a]) DIRS[b][a]="back"; }
+  }
+  /* menus: places */
+  const opts=WNET.places.map((p,i)=>[i,p[0]]).sort((x,y)=>x[1].localeCompare(y[1]));
+  const ss=$("startSel"), ts=$("tourSel");
+  ss.innerHTML=`<option value="" disabled>From</option>`+opts.map(([i,n])=>`<option value="${i}">${n}</option>`).join("");
+  ts.innerHTML=`<option value="">To</option>`+opts.map(([i,n])=>`<option value="${i}">${n}</option>`).join("");
+  ss.value=String(WNET.places.findIndex(p=>p[1]==="G1"));
+  window.WROUTE=null;
+  $("tourBtn").onclick=()=>{
+    if(tourTimer) return stopTour(); if(route) clearRoute();
+    if(ts.value===""){ toast("Choose a destination"); return; }
+    if(ss.value===ts.value){ toast("You are already there"); return; }
+    const R=wRoute(+ss.value,+ts.value); if(!R||!R.seq.length||!R.seq[0]){ toast(R&&R.path.length===1?"These two places are at the same spot":(R?"No photos on this route yet – see the map":"No route found")); if(R&&R.path.length>1){ WROUTE=R; activeRoute="__walk"; TOURS.__walk=[current]; WROUTE.idx={[current]:0}; go(current,true); } return; }
+    WROUTE=R; wire(R.seq); TOURS.__walk=R.seq; ROUTE_ENDS.__walk=null; ROUTE_END_HINT.__walk=null; curDest="__walk";
+    END_NOTE.__walk = R.note ? {spot:R.seq[R.seq.length-1], text:R.note} : null;
+    activeRoute="__walk"; TOUR=R.seq;
+    toast("Route ready · follow the map between photos");
+    let i=0; current=null; go(TOUR[0],true);
+    $("tourBtn").textContent="■ Stop"; $("tourBtn").classList.add("on");
+    const tick=()=>{ i++; if(i>=TOUR.length){ stopTour(); return; } const slow=SLOW_STEPS[TOUR[i-1]+">"+TOUR[i]]; go(TOUR[i],true); tourTimer=setTimeout(tick, slow?7000:(byId[TOUR[i]].gap?4000:5500)); };
+    tourTimer=setTimeout(tick,4500);
+  };
+  ts.onchange=()=>{ stopTour(); if(ts.value!=="") $("tourBtn").onclick(); };
+  ss.onchange=()=>{ stopTour(); if(ts.value!=="") $("tourBtn").onclick(); else { const v=placeFirstView(+ss.value); activeRoute="all"; WROUTE=null; if(v){ current=null; go(v); } else toast("No photo at this place yet"); } };
+})();
+</script>
+
+<script>
+const CAPS={"main-gate": "Enter and turn left for Pavilion Bike Parking", "straight": "Turn right to enter Lake View Parking", "cp-entry": "Turn right into Lake View Parking", "cp-exit": "Move forward to Triad", "cp-to-chanakya": "Go straight to Chanakya Block entry", "chanakya-long": "Move forward to enter H, I and J Blocks", "imperial-hall": "Right side is the CoE and CDC entry", "cse-corridor": "Walkway only (not for vehicles)", "admission": "Walkway only (not for vehicles)", "bike-1": "Enter and take right for Kamraj Walkway", "dining-from-bike": "Go straight for Pavilion", "aryabhatta-junction": "Go straight to Sanskruthi Auditorium", "junction-board": "Left to Boys Hostels", "way-to-aryabhatta": "Straight to Sanskruthi Auditorium", "aryabhatta-block": "Go straight for A, B and C Block entries", "cp-exit-junction": "Go straight to Triad", "chan-maitreyi-road": "Go straight to enter Mythreyi Blocks and Chanakya I & J Blocks", "cm-road-2": "Go straight and take right for GD Naidu Walkway, or left into the Chanakya I & J Block corridor", "past-kic": "Go straight and take left for Oasis Pond on EVR Periyar Walkway", "oat-junction": "Turn left here for EVR Periyar Walkway and Oasis Pond", "oat-entry": "Go straight – FASO is on the right", "faso": "Turn right for the ATMs", "fish-point": "Turn right for Symphony Amphitheatre", "bb-walk": "Straight and left to Aryabhatta C and D Block entries, or right to Bhaskara E and G Block entry", "p143": "Turn right to Unity Junction", "p147": "Take left for Gate 1 and MG Road", "p109": "Turn left for Medical Room, IIPC, Placement Training Cell, CIIED", "p163": "Turn left for Sarojini Naidu Road, right for the Library", "p165": "Turn left for the MBA Block", "p167": "Turn left for Sarojini Naidu Road, straight on for Gate 1", "p171": "Turn left for GD Naidu Walkway", "p173": "Turn left for Mahogany Parking", "p176": "Turn left for Lake View Parking, right for the Boys Hostels, straight on for the food courts", "p179": "Take left for MG Road, right for Unity Junction", "p154": "Turn left here for Veena Hall", "p151": "Turn right here for KPR Farms and Sarojini Naidu Road", "p112": "Turn left here for the HDFC ATM"};
+(function(){ const c=document.createElement("div"); c.id="capPill"; document.getElementById("stage").appendChild(c);
+  const upd=()=>{ c.textContent=(current&&CAPS[current])||""; };
+  const _g=go; go=function(id,f){ _g(id,f); upd(); }; upd(); })();
+</script>
+</body>
+</html>
